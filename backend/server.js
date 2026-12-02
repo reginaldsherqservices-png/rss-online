@@ -1428,12 +1428,7 @@ app.delete('/api/leave/:requestId', async (req, res) => {
       const r = await db.query('SELECT id, employee_id, status FROM leave_requests WHERE id = $1 FOR UPDATE', [req.params.requestId]);
       if (!r.rows.length) return { status: 404, body: { error: 'This leave request was not found.' } };
       const lr = r.rows[0];
-      if (role !== 'admin') {
-        const who = recycleWho(req);
-        const u = who ? await db.query('SELECT employee_id FROM users WHERE username = $1', [who]) : { rows: [] };
-        if (!u.rows.length || u.rows[0].employee_id !== lr.employee_id) return { status: 403, body: { error: 'You can only delete your own leave requests.' } };
-        if (lr.status === 'Approved') return { status: 403, body: { error: 'An approved leave request can only be deleted by an admin.' } };
-      }
+      if (role !== 'admin') return { status: 403, body: { error: 'Only an admin can delete a leave request.' } };
       await recycleCapture(db, req, 'leave_request', async (row, d) => ({
         label: `${row.leave_type || 'Leave'} request`,
         detail: [await rbEmployeeName(d, row.employee_id), row.start_date ? `${String(row.start_date).slice(0, 10)} to ${String(row.end_date).slice(0, 10)}` : ''].filter(Boolean).join(' · ')

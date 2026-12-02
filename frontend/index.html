@@ -7013,7 +7013,7 @@
                         <span class="lv-status-badge status-${req.status}">${req.status}</span>
                         ${req.status === 'Rejected' && req.admin_comment ? `<div style="font-size:11.5px; color:#DC2626; margin-top:4px;">${req.admin_comment}</div>` : ''}
                     </td>
-                    <td style="text-align:right;">${(currentUserRole === 'admin' || req.status !== 'Approved') ? `<button type="button" class="wf-btn-secondary" title="Delete this leave request" style="padding:4px 9px;" onclick="event.stopPropagation(); deleteLeaveRequest(${req.id})"><i class="fas fa-trash"></i></button>` : ''}</td>
+                    <td style="text-align:right;">${currentUserRole === 'admin' ? `<button type="button" class="wf-btn-secondary" title="Delete this leave request" style="padding:4px 9px;" onclick="event.stopPropagation(); deleteLeaveRequest(${req.id})"><i class="fas fa-trash"></i></button>` : ''}</td>
                 `;
                 tbody.appendChild(row);
             });
