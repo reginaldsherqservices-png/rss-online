@@ -430,12 +430,17 @@
                 </div>
 
                 <div id="financeSection" class="nav-item" onclick="toggleFinanceMenu()" style="display: none; color: #fff; font-weight: bold;">
-                    <i class="fas fa-wallet"></i> Finance 
+                    <i class="fas fa-wallet" id="financeIcon"></i> <span id="financeLabel">Finance</span>
                 </div>
                 <div id="financeSubmenu" style="display: none; padding-left: 14px;">
-                    <div class="nav-item" onclick="showFinanceView('invoice')" style="font-size: 13px;">Invoices</div>
-                    <div class="nav-item" onclick="showFinanceView('quote')" style="font-size: 13px;">Quotes</div>
-                    <div class="nav-item" onclick="showFinanceStatementView()" style="font-size: 13px;">Statements</div>
+                    <div id="finInvoicesItem" class="nav-item" onclick="showFinanceView('invoice')" style="font-size: 13px;">Invoices</div>
+                    <div id="finQuotesItem" class="nav-item" onclick="showFinanceView('quote')" style="font-size: 13px;">Quotes</div>
+                    <div id="finStatementsItem" class="nav-item" onclick="showFinanceStatementView()" style="font-size: 13px;">Statements</div>
+                    <div id="payslipGroup" style="display: none;">
+                        <div id="payslipHeading" class="nav-item" style="font-size: 13px; cursor: default;"><i class="fas fa-receipt"></i> Monthly Slips</div>
+                        <div class="nav-item" onclick="showPayslipView('petrol')" style="font-size: 12px; padding-left: 16px;">Petrol Slips</div>
+                        <div class="nav-item" onclick="showPayslipView('toll')" style="font-size: 12px; padding-left: 16px;">Tollgate Slips</div>
+                    </div>
                 </div>
 
                 <div id="rssTrainingSection" class="nav-item" onclick="toggleRssTrainingMenu()" style="display: none; color: #fff; font-weight: bold;">
@@ -588,8 +593,9 @@
                     <div class="wf-header">
                         <div>
                             <h1>Training Manuals</h1>
-                            <p>Storage hub for training course manuals — upload once, download or print anytime</p>
+                            <p>Storage hub for training course manuals, the training register template and fire training files — upload once, download or print anytime</p>
                         </div>
+                        <button class="wf-btn-primary" onclick="openUploadManualModal('Training Register', 'register')"><i class="fas fa-upload"></i> Upload Training Register Template</button>
                     </div>
                     <div id="rssManualsCategoriesContainer"></div>
                 </div>
@@ -682,7 +688,7 @@
                     <div class="wf-header">
                         <div>
                             <h1>Calendar</h1>
-                            <p>Your own reminders. Add a task with its date and it will show here and on your dashboard. Only you can see your reminders</p>
+                            <p>Your own reminders. Add a task with its date and it will show here and on your dashboard. Meetings, site visits, audits and trainings are also added to your weekly To-Do List. Only you can see your reminders</p>
                         </div>
                         <button class="wf-btn-primary" onclick="remOpenModal()"><i class="fas fa-plus"></i> Add reminder</button>
                     </div>
@@ -768,6 +774,38 @@
                         </table>
                         <div class="wf-empty" id="finStmtListEmpty" style="display: none;"></div>
                     </div>
+                </div>
+
+                <!-- FINANCE: PAYSLIPS (petrol / tollgate) -->
+                <div id="payslipView" style="display: none;">
+                    <div class="wf-header">
+                        <div>
+                            <h1 id="psTitle">Petrol Slips</h1>
+                            <p id="psSub">Upload your slips (photos or PDF). The details are put into the spreadsheet below.</p>
+                        </div>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                            <button class="wf-btn-primary" onclick="document.getElementById('psFile').click()"><i class="fas fa-upload"></i> Upload slips</button>
+                            <input type="file" id="psFile" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" style="display:none;" onchange="psHandleFiles(this.files)">
+                        </div>
+                    </div>
+                    <div id="psProgress" style="display:none; margin-bottom:14px; background:#F1F5F9; border-radius:10px; padding:12px 14px;">
+                        <div id="psProgressText" style="font-size:13px; color:var(--ink-soft); margin-bottom:8px;"></div>
+                        <div style="height:8px; background:#E2E8F0; border-radius:6px; overflow:hidden;"><div id="psProgressBar" style="height:100%; width:3%; background:#99CC33; transition:width .3s;"></div></div>
+                    </div>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; align-items:center;">
+                        <input type="month" id="psMonth" onchange="renderPayslips()" title="Month" style="padding:8px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:13.5px;">
+                        <input type="text" id="psSearch" oninput="renderPayslips()" placeholder="Search the sheet" style="padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:13.5px; min-width:220px;">
+                        <button class="wf-btn-ghost" onclick="document.getElementById('psMonth').value=''; document.getElementById('psSearch').value=''; renderPayslips();">Clear filters</button>
+                    </div>
+                    <div class="wf-table-wrap" style="overflow-x:auto;">
+                        <table class="wf-table">
+                            <thead id="psHead"></thead>
+                            <tbody id="psBody"></tbody>
+                        </table>
+                        <div class="wf-empty" id="psEmpty" style="display: none;"></div>
+                    </div>
+                    <div id="psSummary" style="margin-top:10px; font-size:13px; color:var(--ink-soft);"></div>
+                    <p style="margin-top:12px; font-size:12.5px; color:var(--ink-soft);">The slips are read automatically. If something was read wrongly, click the cell and type the correct value (the eye button opens the slip).</p>
                 </div>
 
                 <!-- FINANCE: INVOICE / QUOTE REGISTER -->
@@ -1590,6 +1628,7 @@
                     <input type="date" id="wt_week_start" onchange="onWeeklyWeekStartChange()">
                 </div>
                 <div style="font-weight:700; font-size:14px; color:var(--sherq-blue-mid); margin: 2px 0 6px;" id="wt_week_label_display">Select a week</div>
+                <div style="font-size:12px; color:#64748B; margin:-2px 0 8px;"><i class="fas fa-calendar-check"></i> Tasks that mention a meeting, site visit, audit or training also appear on your Calendar, and the other way round.</div>
                 <div style="font-size:12.5px; color:#64748B; margin-bottom:12px;">Write each task, and type in the box next to it how far along you are with it (0 to 100%). The Weekly Report uses this.</div>
                 <div id="wt_days_container" style="display:flex; flex-direction:column; gap:14px;"></div>
             </div>
@@ -2077,7 +2116,7 @@
                 <button class="wf-modal-close" onclick="closeRssManualModal()">✕</button>
             </div>
             <div class="wf-modal-body" style="grid-template-columns: 1fr;">
-                <div class="wf-field"><label>Manual File</label><input type="file" id="rssManualFile"></div>
+                <div class="wf-field"><label>File</label><input type="file" id="rssManualFile"></div>
             </div>
             <div class="wf-modal-footer">
                 <button class="wf-btn-secondary" onclick="closeRssManualModal()">Cancel</button>
@@ -2322,6 +2361,7 @@
             document.getElementById('reportsTemplatesNavItem').style.display = isManagement ? 'block' : 'none';
             document.getElementById('reportsSubmenu').style.display = 'none';
             document.getElementById('financeSubmenu').style.display = 'none';
+            applyPayslipMenu();
 
             // Reset submenus so leftover open/closed state from a previous role doesn't leak through
             document.getElementById('hrSubmenu').style.display = 'none';
@@ -2380,6 +2420,7 @@
                         if (empResp.ok) {
                             const emp = await empResp.json();
                             currentUserFullName = `${emp.first_name || ''} ${emp.last_name || ''}`.trim();
+                            applyPayslipMenu();
                         }
                     } catch (e) { /* non-fatal */ }
                 }
@@ -2428,6 +2469,7 @@
             document.getElementById('reportsTemplatesView').style.display = 'none';
             document.getElementById('financeView').style.display = 'none';
             document.getElementById('financeStatementView').style.display = 'none';
+            document.getElementById('payslipView').style.display = 'none';
             document.getElementById('recycleView').style.display = 'none';
             document.getElementById('calendarView').style.display = 'none';
             document.getElementById('inboxListView').style.display = 'block';
@@ -2943,6 +2985,7 @@
                 <div style="flex:1; min-width:0;">
                     <div class="rem-title">${rptEsc(r.title)}</div>
                     ${when || late ? `<div class="rem-meta ${late ? 'late' : ''}">${late ? 'Overdue · ' : ''}${rptEsc(when)}</div>` : ''}
+                    ${r.synced ? `<div class="rem-meta" title="Changes here also change your To-Do List"><i class="fas fa-link"></i> Synced with your To-Do List</div>` : ''}
                     ${r.note ? `<div class="rem-meta">${rptEsc(r.note)}</div>` : ''}
                 </div>
                 <button class="rem-icon" onclick="remOpenModal(${r.id})" title="Edit"><i class="fas fa-pen"></i></button>
@@ -3042,7 +3085,7 @@
                 if (!res.ok) { err.innerText = data.error || 'Could not save the reminder.'; err.style.display = 'block'; return; }
                 remCloseModal();
                 await remRefreshViews(data.remind_date);
-                rptToast('Reminder saved.', 'success');
+                rptToast(data.sync_note ? 'Reminder saved. ' + data.sync_note : 'Reminder saved.', data.sync_note && /Weekends/.test(data.sync_note) ? 'warn' : 'success');
             } catch (e) {
                 console.error(e);
                 err.innerText = 'Could not save the reminder. Please try again.'; err.style.display = 'block';
@@ -3052,6 +3095,7 @@
         }
         async function remRefreshViews(selectDate) {
             await remLoad();
+            try { if (typeof fetchTrainings === 'function') await fetchTrainings(); } catch (e) { console.error(e); }
             if (document.getElementById('calendarView').style.display === 'block') {
                 if (selectDate) {
                     calSelected = selectDate;
@@ -3093,7 +3137,7 @@
             overtime: 'Overtime entry', overtime_taking: 'Overtime taken', rss_training_type: 'RSS training type',
             rss_learner: 'RSS learner', rss_manual: 'Training manual', timesheet_entry: 'Timesheet entry',
             report_template: 'Checklist', report_submission: 'Weekly report', monthly_report: 'Monthly report',
-            finance_client: 'Finance client', finance_document: 'Invoice / Quote', finance_statement: 'Client statement', learned_entry: 'Learning Log entry', saved_report: 'Saved report', leave_request: 'Leave request'
+            finance_client: 'Finance client', finance_document: 'Invoice / Quote', finance_statement: 'Client statement', learned_entry: 'Learning Log entry', saved_report: 'Saved report', leave_request: 'Leave request', payslip: 'Slip'
         };
         function recycleTypeName(t) { return RECYCLE_TYPES[t] || t; }
 
@@ -5736,6 +5780,7 @@
         // ============ RSS TRAINING MANUALS ============
         let rssManuals = [];
         let pendingManualUploadType = null;
+        let pendingManualUploadKind = 'manual';
 
         // ============ RSS TRAINING TYPES ============
         let editingRssTypeId = null;
@@ -5869,50 +5914,99 @@
             }
         }
 
-        function renderRssManualsCategories() {
-            const container = document.getElementById('rssManualsCategoriesContainer');
-            container.innerHTML = '';
-            rssTrainingTypes.forEach(type => {
-                const safeId = 'manuals-' + type.id;
-                const items = rssManuals.filter(m => m.training_type === type.name);
-                const section = document.createElement('div');
-                section.style.marginBottom = '24px';
-                section.innerHTML = `
-                    <div class="lv-section-title clickable collapsed" id="${safeId}-toggle" onclick="toggleRssManualCategory('${safeId}')">
-                        <i class="fas fa-chevron-down"></i> ${type.name}
-                        <span class="training-category-count">${items.length} manual${items.length === 1 ? '' : 's'}</span>
-                    </div>
-                    <div id="${safeId}-body" style="display:none;">
-                        <div id="${safeId}-list" style="margin-bottom: 12px;"></div>
-                        <button class="wf-btn-secondary" onclick="openUploadManualModal('${type.name.replace(/'/g, "\\'")}')">
-                            <i class="fas fa-upload"></i> Upload Manual
-                        </button>
-                    </div>
-                `;
-                container.appendChild(section);
+        // What can be uploaded. Every course has manuals; fire training courses also get a presentation,
+        // video, test and test memorandum. The blank training register is kept once, at the top of the page.
+        const RSS_DOC_KINDS = {
+            manual:       { title: 'MANUALS', btn: 'Upload Manual', modal: 'Upload Manual', empty: 'No manuals uploaded yet for this course.', icon: 'fa-file-pdf', print: true },
+            register:     { title: 'TRAINING REGISTER TEMPLATE', hint: 'Upload the empty training register template here, then print it whenever you run a training.', btn: 'Upload Training Register Template', modal: 'Upload Training Register Template', empty: 'No training register template uploaded yet.', icon: 'fa-file-pdf', print: true },
+            presentation: { title: 'PRESENTATION', btn: 'Upload Presentation', modal: 'Upload Presentation', empty: 'No presentation uploaded yet.', icon: 'fa-file-powerpoint', print: false },
+            video:        { title: 'TRAINING VIDEO', btn: 'Upload Video', modal: 'Upload Training Video', empty: 'No training video uploaded yet.', icon: 'fa-file-video', print: false, open: true },
+            test:         { title: 'TRAINING TEST', btn: 'Upload Test', modal: 'Upload Training Test', empty: 'No training test uploaded yet.', icon: 'fa-file-pen', print: true },
+            memo:         { title: 'TEST MEMORANDUM', btn: 'Upload Test Memorandum', modal: 'Upload Test Memorandum', empty: 'No test memorandum uploaded yet.', icon: 'fa-file-circle-check', print: true }
+        };
+        function rssKindsForCourse(typeName) {
+            return /fire/i.test(typeName || '')
+                ? ['manual', 'presentation', 'video', 'test', 'memo']
+                : ['manual'];
+        }
 
-                const list = section.querySelector(`#${safeId}-list`);
-                if (items.length === 0) {
-                    list.innerHTML = `<div class="wf-empty">No manuals uploaded yet for this course.</div>`;
-                } else {
-                    list.innerHTML = items.map(m => `
+        // One row in a course's list (used for every kind of file).
+        function rssDocRowHtml(m, kind) {
+            const k = RSS_DOC_KINDS[kind];
+            const url = `${API_BASE}/${m.file_path}`;
+            const safeFile = (m.file_name || 'file').replace(/'/g, "\\'");
+            const actions = k.open
+                ? `<a class="wf-btn-secondary" style="font-size:12px; padding:5px 10px; text-decoration:none;" href="${url}" target="_blank"><i class="fas fa-play"></i> Play</a>`
+                : `<button class="wf-btn-secondary" style="font-size:12px; padding:5px 10px;" onclick="downloadManual('${url}', '${safeFile}')"><i class="fas fa-download"></i> Download</button>`
+                  + (k.print ? `<button class="wf-btn-secondary" style="font-size:12px; padding:5px 10px;" onclick="printManual('${url}')"><i class="fas fa-print"></i> Print</button>` : '');
+            return `
                         <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
-                            <a href="${API_BASE}/${m.file_path}" target="_blank" style="font-size:13px; color:var(--sherq-blue-mid); font-weight:600;">
-                                <i class="fas fa-file-pdf"></i> ${m.file_name || 'Manual'}
+                            <a href="${url}" target="_blank" style="font-size:13px; color:var(--sherq-blue-mid); font-weight:600;">
+                                <i class="fas ${k.icon}"></i> ${m.file_name || k.title}
                             </a>
                             <div style="display:flex; align-items:center; gap:8px;">
                                 <span style="font-size:11.5px; color:var(--ink-soft);">${formatDate(m.uploaded_at)}</span>
-                                <button class="wf-btn-secondary" style="font-size:12px; padding:5px 10px;" onclick="downloadManual('${API_BASE}/${m.file_path}', '${(m.file_name || 'manual').replace(/'/g, "\\'")}')">
-                                    <i class="fas fa-download"></i> Download
-                                </button>
-                                <button class="wf-btn-secondary" style="font-size:12px; padding:5px 10px;" onclick="printManual('${API_BASE}/${m.file_path}')">
-                                    <i class="fas fa-print"></i> Print
-                                </button>
+                                ${actions}
                                 <button class="lv-col-remove" onclick="deleteRssManual(${m.id})" title="Remove">&times;</button>
                             </div>
-                        </div>
-                    `).join('');
-                }
+                        </div>`;
+        }
+
+        const rssOpenSections = new Set();   // which dropdowns are open, so they stay open after an upload
+
+        function rssSubSectionHtml(id, title, count, bodyHtml, hint, nested) {
+            const open = rssOpenSections.has(id);
+            return `
+                <div class="lv-section-title clickable ${open ? '' : 'collapsed'}" id="${id}-toggle" onclick="toggleRssManualCategory('${id}')" style="margin-top:${nested ? '2px' : '6px'};${nested ? ' font-size:14px; font-weight:600;' : ''}">
+                    <i class="fas fa-chevron-down"></i> ${title}
+                    <span class="training-category-count">${count} file${count === 1 ? '' : 's'}</span>
+                </div>
+                <div id="${id}-body" style="display:${open ? 'block' : 'none'}; padding:6px 0 10px ${nested ? '26px' : '22px'};">
+                    ${hint ? `<div style="font-size:12.5px; color:var(--ink-soft); margin-bottom:8px;">${hint}</div>` : ''}
+                    ${bodyHtml}
+                </div>`;
+        }
+
+        function rssKindBodyHtml(items, kind, typeName) {
+            const k = RSS_DOC_KINDS[kind];
+            const safeName = typeName.replace(/'/g, "\\'");
+            return `<div style="margin-bottom: 12px;">${items.length ? items.map(m => rssDocRowHtml(m, kind)).join('') : `<div class="wf-empty">${k.empty}</div>`}</div>
+                    <button class="wf-btn-secondary" onclick="openUploadManualModal('${safeName}', '${kind}')"><i class="fas fa-upload"></i> ${k.btn}</button>`;
+        }
+
+        function renderRssManualsCategories() {
+            const container = document.getElementById('rssManualsCategoriesContainer');
+            container.innerHTML = '';
+
+            // The blank training register: one place for the whole company, shown first.
+            const registers = rssManuals.filter(m => m.doc_kind === 'register');
+            const regSection = document.createElement('div');
+            regSection.style.marginBottom = '24px';
+            regSection.innerHTML = rssSubSectionHtml('manuals-register', 'Training Register Template', registers.length,
+                rssKindBodyHtml(registers, 'register', 'Training Register'), RSS_DOC_KINDS.register.hint);
+            container.appendChild(regSection);
+
+            rssTrainingTypes.forEach(type => {
+                const safeId = 'manuals-' + type.id;
+                const kinds = rssKindsForCourse(type.name);
+                const docsOf = (kind) => rssManuals.filter(m => m.training_type === type.name && (m.doc_kind || 'manual') === kind);
+                const manualCount = docsOf('manual').length;
+                const otherCount = kinds.filter(k => k !== 'manual').reduce((n, k) => n + docsOf(k).length, 0);
+                const open = rssOpenSections.has(safeId);
+                const section = document.createElement('div');
+                section.style.marginBottom = '24px';
+                section.innerHTML = `
+                    <div class="lv-section-title clickable ${open ? '' : 'collapsed'}" id="${safeId}-toggle" onclick="toggleRssManualCategory('${safeId}')">
+                        <i class="fas fa-chevron-down"></i> ${type.name}
+                        <span class="training-category-count">${manualCount} manual${manualCount === 1 ? '' : 's'}${otherCount ? ' · ' + otherCount + ' other file' + (otherCount === 1 ? '' : 's') : ''}</span>
+                    </div>
+                    <div id="${safeId}-body" style="display:${open ? 'block' : 'none'};">
+                        ${kinds.length === 1
+                            ? rssKindBodyHtml(docsOf('manual'), 'manual', type.name)
+                            : `<div style="margin:4px 0 0 18px; padding-left:18px; border-left:2px solid var(--line);">${kinds.map(kind => rssSubSectionHtml(`${safeId}-${kind}`, RSS_DOC_KINDS[kind].title.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()), docsOf(kind).length, rssKindBodyHtml(docsOf(kind), kind, type.name), null, true)).join('')}</div>`}
+                    </div>
+                `;
+                container.appendChild(section);
             });
         }
 
@@ -5963,11 +6057,13 @@
             const isHidden = body.style.display === 'none';
             body.style.display = isHidden ? 'block' : 'none';
             toggle.classList.toggle('collapsed', !isHidden);
+            if (isHidden) rssOpenSections.add(safeId); else rssOpenSections.delete(safeId);
         }
 
-        function openUploadManualModal(typeName) {
+        function openUploadManualModal(typeName, kind) {
             pendingManualUploadType = typeName;
-            document.getElementById('rssManualModalTitle').innerText = `Upload Manual — ${typeName}`;
+            pendingManualUploadKind = RSS_DOC_KINDS[kind] ? kind : 'manual';
+            document.getElementById('rssManualModalTitle').innerText = pendingManualUploadKind === 'register' ? RSS_DOC_KINDS.register.modal : `${RSS_DOC_KINDS[pendingManualUploadKind].modal} — ${typeName}`;
             document.getElementById('rssManualFile').value = '';
             document.getElementById('rssManualModalOverlay').classList.add('open');
         }
@@ -5985,13 +6081,14 @@
             const formData = new FormData();
             formData.append('manual', file);
             formData.append('training_type', pendingManualUploadType);
+            formData.append('doc_kind', pendingManualUploadKind);
             formData.append('uploaded_by', currentUserEmployeeId || '');
 
             try {
                 const response = await fetch(`${API_BASE}/api/rss-manuals`, {
                     method: 'POST', headers: API_HEADERS, body: formData
                 });
-                if (!response.ok) { alert('Failed to upload manual'); return; }
+                if (!response.ok) { alert('Failed to upload the file'); return; }
                 closeRssManualModal();
                 await fetchRssManuals();
                 renderRssManualsCategories();
@@ -6002,7 +6099,7 @@
         }
 
         function deleteRssManual(id) {
-            showAppConfirm('Remove this manual?', async () => {
+            showAppConfirm('Remove this file?', async () => {
                 try {
                     await fetch(`${API_BASE}/api/rss-manuals/${id}`, { method: 'DELETE', headers: API_HEADERS });
                     await fetchRssManuals();
@@ -8799,6 +8896,7 @@
                 }
 
                 await fetchTrainings();
+                try { await remLoad(); renderDashReminders(); if (document.getElementById('calendarView').style.display === 'block') renderCalendar(); } catch (e) { console.error(e); }
                 closeWeeklyTrainingModal();
             } catch (err) {
                 console.error('Error saving weekly task list:', err);
@@ -8812,6 +8910,7 @@
             const id = weeklyTrainingEditId;
             closeWeeklyTrainingModal();
             await removeTrainingRow(id);
+            try { await remLoad(); renderDashReminders(); if (document.getElementById('calendarView').style.display === 'block') renderCalendar(); } catch (e) { console.error(e); }
         }
 
         function openLeaveRequestModal() {
@@ -9479,6 +9578,567 @@
                 alert('Server error while uploading documents');
             }
         }
+// ===== Payslips: turning the text read from a slip into spreadsheet fields =====
+// (pure functions: they only look at text, so they can be tested on their own)
+function psNum(s) {
+    if (s === null || s === undefined) return null;
+    const n = parseFloat(String(s).replace(/\s/g, '').replace(',', '.'));
+    return isNaN(n) ? null : n;
+}
+function psLines(text) {
+    return String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+function psFindDateTime(text) {
+    let y, m, d, idx = -1, len = 0;
+    let mt = /\b(20\d\d)\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})\b/.exec(text);
+    if (mt) { y = +mt[1]; m = +mt[2]; d = +mt[3]; }
+    else {
+        mt = /\b(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(20\d\d)\b/.exec(text);
+        if (mt) { d = +mt[1]; m = +mt[2]; y = +mt[3]; }
+    }
+    if (!mt || m < 1 || m > 12 || d < 1 || d > 31) return { date: '', time: '' };
+    idx = mt.index; len = mt[0].length;
+    const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const tm = /(\d{1,2}):(\d{2})(?::\d{2})?/.exec(text.slice(Math.max(0, idx - 12), idx + len + 14).replace(mt[0], ' '));
+    const time = tm && +tm[1] < 24 && +tm[2] < 60 ? `${String(+tm[1]).padStart(2, '0')}:${tm[2]}` : '';
+    return { date, time };
+}
+function psCardNumber(text) {
+    // the card number is written exactly as it is printed on the slip, e.g. 531594xxxxxx4262 or 531594******4262
+    const m = /\b(\d{4,6})\s*([xX*\u2022#]{2,})\s*(\d{4})\b/.exec(text);
+    if (m) return m[1] + m[2] + m[3];
+    const l = /([xX*\u2022#]{2,})\s*(\d{4})\b/.exec(text);
+    return l ? l[1] + l[2] : '';
+}
+function psTidy(s) {
+    return String(s || '').replace(/[^A-Za-z0-9 &'\-\.]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function parsePetrol(text) {
+    const lines = psLines(text);
+    const out = { slip_date: '', time: '', place: '', fuel: '', litres: null, amount: null, card: '', slip_no: '' };
+    const dt = psFindDateTime(text); out.slip_date = dt.date; out.time = dt.time;
+    const skip = /^(duplicate|customer|copy|receipt|tax invoice|invoice|\*+|-+)/i;
+    for (const l of lines) {
+        if ((l.match(/[A-Za-z]/g) || []).length >= 4 && !skip.test(l)) { out.place = psTidy(l); break; }
+    }
+    for (const l of lines) {
+        const m = /(\d{1,3}[.,]\d{3})\s*R?\s*(\d[\d ]*[.,]\d{2})\s*$/.exec(l);
+        if (m && m.index > 2) {
+            out.litres = psNum(m[1]);
+            out.fuel = psTidy(l.slice(0, m.index).replace(/\s+[PpFf]\s*[\dIl?]+\S*\s*$/, ''));
+            out.amount = psNum(m[2]);
+            break;
+        }
+    }
+    const t = /TOTAL[^0-9\n]{0,12}(\d[\d ]*[.,]\d{2})/i.exec(text);
+    if (t) out.amount = psNum(t[1]);
+    out.card = psCardNumber(text);
+    let s = /Slip\s*N[o0a]?\.?[^0-9A-Za-z\n]{0,8}(\d{3,})/i.exec(text);
+    if (!s) s = /Slip\s*N[o0a]?\.?[^\n]{0,10}?(\d{4,})/i.exec(text);
+    if (s) out.slip_no = s[1];
+    return out;
+}
+
+function parseToll(text) {
+    const lines = psLines(text);
+    const out = { slip_date: '', time: '', place: '', lane: '', vclass: '', amount: null, vat: null, trans_no: '', card: '', flag: '' };
+    const dt = psFindDateTime(text); out.slip_date = dt.date; out.time = dt.time;
+    // the plaza name sits under the road agency header, after the "VAT No." line
+    let hi = lines.findIndex((l, i) => i < 4 && /(agency|roads|soc|ltd)/i.test(l));
+    if (hi < 0) hi = 0;
+    for (let i = hi + 1; i < Math.min(lines.length, hi + 5); i++) {
+        if (/\d{6,}/.test(lines[i]) || /^[tyf][ae]?[li1]\b/i.test(lines[i]) || (lines[i].match(/[A-Za-z]/g) || []).length < 6) continue;
+        out.place = psTidy(lines[i]); break;
+    }
+    const lane = /Lane\s*[:;]?\s*([A-Za-z0-9]{2,5})\b/i.exec(text);
+    if (lane) out.lane = lane[1].toUpperCase();
+    const cl = /Class\s*([0-9IlL|])/i.exec(text);
+    if (cl) out.vclass = /[0-9]/.test(cl[1]) ? cl[1] : '1';
+    // the fee is printed twice (Toll Fee and the VAT-inclusive total); they should agree
+    const cands = [];
+    for (const l of lines) {
+        if (/(toll\s*fee|incl)/i.test(l) && !/amount/i.test(l)) {
+            const all = [...l.matchAll(/R\s*(\d{1,3}[.,]\d{2})\b/g)];
+            if (all.length) cands.push(psNum(all[all.length - 1][1]));
+        }
+    }
+    if (cands.length) {
+        let pick = cands[cands.length - 1];
+        if (cands.length > 1 && cands[0] !== pick) {
+            out.flag = 'The two amounts on the slip did not match. Please check it.';
+            const neat = cands.filter(c => Math.round(c * 100) % 10 === 0);
+            if (neat.length) pick = neat[neat.length - 1];
+        }
+        out.amount = pick;
+        out.vat = Math.round(pick * 15 / 115 * 100) / 100;
+    }
+    const tn = /Trans\.?\s*N[o0]\.?\s*[:;]?\s*(\d{5,})/i.exec(text);
+    if (tn) out.trans_no = tn[1];
+    out.card = psCardNumber(text);
+    return out;
+}
+
+// If the slip's place was read badly, use the closest place already checked in the sheet.
+function psLev(a, b) {
+    const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return dp[a.length][b.length];
+}
+function psBestPlace(place, known) {
+    const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const p = norm(place); if (!p) return place;
+    let best = null, bestScore = 0;
+    for (const k of known) {
+        const q = norm(k); if (!q) continue;
+        const score = 1 - psLev(p, q) / Math.max(p.length, q.length);
+        if (score > bestScore) { bestScore = score; best = k; }
+    }
+    return bestScore >= 0.6 ? best : place;
+}
+// ===== Payslips: the screens (Finance → Payslips → Petrol / Tollgate) =====
+// Only the people listed here see the Monthly Slips menu. The admin sees it while switched into their account.
+const PAYSLIP_USER_NAMES = ['britney'];
+let psKindNow = 'petrol';
+let psData = { columns: [], rows: [] };
+let psBusy = false;
+
+function applyPayslipMenu() {
+    const isMgmt = (currentUserRole === 'admin' || currentUserRole === 'manager');
+    const who = ((currentUserFullName || '') + ' ' + (currentUserDisplay || '')).toLowerCase();
+    const isPayslipUser = !isMgmt && PAYSLIP_USER_NAMES.some(n => who.includes(n));
+    document.getElementById('financeSection').style.display = (isMgmt || isPayslipUser) ? 'block' : 'none';
+    ['finInvoicesItem', 'finQuotesItem', 'finStatementsItem'].forEach(id => { document.getElementById(id).style.display = isMgmt ? 'block' : 'none'; });
+    document.getElementById('payslipGroup').style.display = isPayslipUser ? 'block' : 'none';
+    // On Britney's side the top menu itself is called Monthly Slips (no "Finance" wording)
+    document.getElementById('financeLabel').innerText = isPayslipUser ? 'Monthly Slips' : 'Finance';
+    document.getElementById('financeIcon').className = isPayslipUser ? 'fas fa-receipt' : 'fas fa-wallet';
+    document.getElementById('payslipHeading').style.display = isPayslipUser ? 'none' : 'block';
+}
+
+function psLabel() { return psKindNow === 'toll' ? 'Tollgate' : 'Petrol'; }
+function psMoney(n) { return (n === null || n === undefined || n === '') ? '' : 'R ' + (Math.round(Number(n) * 100) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+
+async function showPayslipView(kind) {
+    psKindNow = kind === 'toll' ? 'toll' : 'petrol';
+    hideAllContentViews();
+    document.getElementById('payslipView').style.display = 'block';
+    document.getElementById('psTitle').innerText = psLabel() + ' Slips';
+    document.getElementById('psSub').innerText = psKindNow === 'toll'
+        ? 'Upload your tollgate slips (photos or PDF). The details are put into the spreadsheet below.'
+        : 'Upload your petrol slips (photos or PDF). The details are put into the spreadsheet below.';
+    document.getElementById('psMonth').value = '';
+    document.getElementById('psSearch').value = '';
+    document.getElementById('psProgress').style.display = 'none';
+    await loadPayslips();
+}
+
+async function loadPayslips() {
+    try {
+        const r = await rptFetch(`${API_BASE}/api/payslips?kind=${psKindNow}`, { headers: API_HEADERS });
+        if (!r.ok) throw new Error('bad');
+        psData = await r.json();
+        renderPayslips();
+    } catch (e) {
+        rptToast('Could not load the slips. Please try again.', 'error');
+    }
+}
+
+function psFilteredRows() {
+    const month = document.getElementById('psMonth').value;
+    const q = document.getElementById('psSearch').value.trim().toLowerCase();
+    return psData.rows.filter(r => {
+        if (month && String(r.slip_date || '').slice(0, 7) !== month) return false;
+        if (q && !psData.columns.some(c => String(r[c.key] == null ? '' : r[c.key]).toLowerCase().includes(q))) return false;
+        return true;
+    });
+}
+
+function renderPayslips() {
+    const cols = psData.columns;
+    document.getElementById('psHead').innerHTML = '<tr>' + cols.map(c => `<th${(c.type === 'money' || c.type === 'number') ? ' style="text-align:right;"' : ''}>${rptEsc(c.label)}</th>`).join('') + '<th style="width:84px;"></th></tr>';
+    const rows = psFilteredRows();
+    const inputStyle = 'width:100%; min-width:70px; padding:6px 7px; border:1px solid transparent; border-radius:6px; font-size:13px; background:transparent;';
+    document.getElementById('psBody').innerHTML = rows.map(r => {
+        const cells = cols.map(c => {
+            let v = r[c.key] == null ? '' : r[c.key];
+            if (v !== '' && c.type === 'money') v = Number(v).toFixed(2);
+            else if (v !== '' && c.type === 'number') v = Number(v).toFixed(3);
+            const isNum = (c.type === 'money' || c.type === 'number');
+            const type = c.type === 'date' ? 'date' : (isNum ? 'text" inputmode="decimal" data-num="1' : 'text');
+            const w = c.key === 'card' ? 'min-width:170px;' : c.key === 'place' ? `min-width:${Math.max(170, String(v).length * 8 + 28)}px;` : c.key === 'fuel' ? `min-width:${Math.max(160, String(v).length * 8 + 28)}px;` : c.type === 'date' ? 'min-width:130px;' : isNum ? 'min-width:110px;' : `min-width:${Math.max(110, String(v).length * 8 + 28)}px;`;
+            const al = (c.type === 'money' || c.type === 'number') ? 'text-align:right;' : '';
+            return `<td><input class="ps-cell" data-k="${c.key}" type="${type}" value="${rptEsc(String(v))}" style="${inputStyle}${w}${al}" onchange="psSaveRow(${r.id}, this)"></td>`;
+        }).join('');
+        return `<tr data-id="${r.id}">${cells}
+            <td style="white-space:nowrap;">
+              ${r.file_id ? `<button class="wf-btn-ghost" style="padding:5px 9px;" onclick="psOpenFile(${r.file_id}, ${r.page || 1})" title="Open the slip"><i class="fas fa-eye"></i></button>` : ''}
+              <button class="wf-btn-ghost" style="padding:5px 9px; color:#DC2626;" onclick="psDelete(${r.id})" title="Delete (goes to the Recycle Bin)"><i class="fas fa-trash"></i></button>
+            </td></tr>`;
+    }).join('');
+    const empty = document.getElementById('psEmpty');
+    empty.style.display = rows.length ? 'none' : 'block';
+    empty.innerText = psData.rows.length ? 'No slips match your filters.' : `No ${psLabel().toLowerCase()} slips yet. Click "Upload slips" to add some.`;
+    const total = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    document.getElementById('psSummary').innerHTML = rows.length
+        ? `<b>${rows.length}</b> slip${rows.length === 1 ? '' : 's'} · Total <b>${psMoney(total)}</b>`
+        : '';
+}
+
+async function psSaveRow(id, input) {
+    const tr = input.closest('tr');
+    const body = {};
+    tr.querySelectorAll('.ps-cell').forEach(el => { body[el.dataset.k] = el.dataset.num ? el.value.replace(/\s/g, '').replace(',', '.') : el.value; });
+    try {
+        const r = await rptFetch(`${API_BASE}/api/payslips/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error('bad');
+        const row = await r.json();
+        const i = psData.rows.findIndex(x => x.id === id);
+        if (i >= 0) psData.rows[i] = { ...psData.rows[i], ...row };
+        if (input.dataset.k === 'amount') renderPayslips(); // refresh the total (other cells keep their focus)
+    } catch (e) {
+        rptToast('Could not save the change. Please try again.', 'error');
+    }
+}
+
+async function psConfirm(id) {
+    const tr = document.querySelector(`#psBody tr[data-id="${id}"]`);
+    const body = { checked: true };
+    if (tr) tr.querySelectorAll('.ps-cell').forEach(el => { body[el.dataset.k] = el.dataset.num ? el.value.replace(/\s/g, '').replace(',', '.') : el.value; });
+    try {
+        const r = await rptFetch(`${API_BASE}/api/payslips/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error('bad');
+        const row = await r.json();
+        const i = psData.rows.findIndex(x => x.id === id);
+        if (i >= 0) psData.rows[i] = { ...psData.rows[i], ...row, flag: '' };
+        renderPayslips();
+    } catch (e) {
+        rptToast('Could not confirm the slip. Please try again.', 'error');
+    }
+}
+
+async function psDelete(id) {
+    if (!(await rptConfirm('Delete this slip? It goes to the Recycle Bin and can be restored.'))) return;
+    try {
+        const r = await rptFetch(`${API_BASE}/api/payslips/${id}`, { method: 'DELETE', headers: API_HEADERS });
+        if (!r.ok) throw new Error('bad');
+        psData.rows = psData.rows.filter(x => x.id !== id);
+        renderPayslips();
+        rptToast('Slip deleted. You can restore it from the Recycle Bin.', 'success');
+    } catch (e) {
+        rptToast('Could not delete the slip. Please try again.', 'error');
+    }
+}
+
+async function psOpenFile(fileId, page) {
+    const w = window.open('', '_blank');
+    try {
+        const r = await fetch(`${API_BASE}/api/payslips/files/${fileId}`, { headers: API_HEADERS });
+        if (!r.ok) throw new Error('bad');
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        if (w) w.location = url + (blob.type === 'application/pdf' ? '#page=' + (page || 1) : '');
+        else rptToast('Your browser blocked the new window. Allow pop-ups for this site and try again.', 'warn');
+    } catch (e) {
+        if (w) w.close();
+        rptToast('Could not open the slip.', 'error');
+    }
+}
+
+async function psDownload() {
+    try {
+        const r = await fetch(`${API_BASE}/api/payslips/export?kind=${psKindNow}`, { headers: API_HEADERS });
+        if (!r.ok) throw new Error('bad');
+        const blob = await r.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${psLabel()}-slips.xlsx`;
+        document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) {
+        rptToast('Could not make the Excel file. Please try again.', 'error');
+    }
+}
+
+// ---- reading the slips (done in the browser: photos and PDFs) ----
+const PS_LIBS = {
+    tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+    pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+    pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+};
+const psLoaded = {};
+function psLoadScript(url) {
+    if (!psLoaded[url]) psLoaded[url] = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = url; s.onload = resolve; s.onerror = () => { delete psLoaded[url]; reject(new Error('Could not load ' + url)); };
+        document.head.appendChild(s);
+    });
+    return psLoaded[url];
+}
+let psWorker = null;
+async function psGetWorker() {
+    if (psWorker) return psWorker;
+    await psLoadScript(PS_LIBS.tesseract);
+    psWorker = await Tesseract.createWorker('eng');
+    await psWorker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    return psWorker;
+}
+
+function psCanvasFromBitmap(src, w, h) {
+    const scale = Math.min(1, 4200 / Math.max(w, h)) * (w < 1100 ? 1100 / w : 1);
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    try { ctx.filter = 'grayscale(1) contrast(1.35)'; } catch (e) { /* older browsers: skip */ }
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+}
+
+async function psFileToCanvases(file) {
+    if (file.type === 'application/pdf') {
+        await psLoadScript(PS_LIBS.pdfjs);
+        pdfjsLib.GlobalWorkerOptions.workerSrc = PS_LIBS.pdfWorker;
+        const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+        const out = [];
+        for (let p = 1; p <= Math.min(pdf.numPages, 30); p++) {
+            const page = await pdf.getPage(p);
+            const v1 = page.getViewport({ scale: 1 });
+            const vp = page.getViewport({ scale: Math.max(1, 1800 / v1.width) });
+            const c = document.createElement('canvas');
+            c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+            await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+            out.push(c);
+        }
+        return out;
+    }
+    const url = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+        return [psCanvasFromBitmap(img, img.naturalWidth, img.naturalHeight)];
+    } finally { URL.revokeObjectURL(url); }
+}
+
+function psSetProgress(text, pct) {
+    document.getElementById('psProgress').style.display = 'block';
+    document.getElementById('psProgressText').innerText = text;
+    document.getElementById('psProgressBar').style.width = Math.max(3, Math.min(100, pct)) + '%';
+}
+
+async function psHandleFiles(fileList) {
+    const files = Array.from(fileList || []);
+    document.getElementById('psFile').value = '';
+    if (!files.length || psBusy) return;
+    const bad = files.find(f => !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type));
+    if (bad) { rptToast(`"${bad.name}" is not a photo (JPG, PNG) or PDF. Please choose photos or PDF files only.`, 'warn'); return; }
+    psBusy = true;
+    const kind = psKindNow;
+    const parse = kind === 'toll' ? parseToll : parsePetrol;
+    const known = [...new Set(psData.rows.filter(r => r.checked && r.place).map(r => r.place))];
+    let added = 0, unread = 0, dupes = 0;
+    try {
+        for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            const base = (i / files.length) * 100, step = 100 / files.length;
+            psSetProgress(`Saving ${f.name} (${i + 1} of ${files.length})…`, base + step * 0.1);
+            const fd = new FormData(); fd.append('file', f);
+            const up = await fetch(`${API_BASE}/api/payslips/files`, { method: 'POST', headers: API_HEADERS, body: fd });
+            const saved = await up.json().catch(() => ({}));
+            if (!up.ok) throw new Error(saved.error || 'Could not save the file');
+            let pages = [], worker = null;
+            try {
+                psSetProgress(`Reading ${f.name} (${i + 1} of ${files.length})… the first one can take a minute`, base + step * 0.25);
+                pages = await psFileToCanvases(f);
+                worker = await psGetWorker();
+            } catch (e) { console.error('Payslip reading is not available:', e); pages = pages.length ? pages : [null]; }
+            const rows = [];
+            for (let p = 0; p < pages.length; p++) {
+                let fields = null;
+                if (pages[p] && worker) {
+                    try {
+                        psSetProgress(`Reading ${f.name}${pages.length > 1 ? ' – page ' + (p + 1) + ' of ' + pages.length : ''} (${i + 1} of ${files.length})…`, base + step * (0.3 + 0.6 * (p / pages.length)));
+                        const res = await worker.recognize(pages[p]);
+                        fields = parse(res.data.text || '');
+                        if (fields.place) fields.place = psBestPlace(fields.place, known);
+                    } catch (e) { console.error(e); }
+                }
+                if (!fields) { fields = {}; unread++; }
+                const key = kind === 'toll' ? fields.trans_no : fields.slip_no;
+                if (key && psData.rows.some(r => (kind === 'toll' ? r.trans_no : r.slip_no) === key && r.slip_date === fields.slip_date)) {
+                    fields.flag = 'This slip may already be in the list.'; dupes++;
+                }
+                rows.push({ ...fields, file_id: saved.id, page: p + 1 });
+            }
+            const r = await fetch(`${API_BASE}/api/payslips`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify({ kind, rows }) });
+            if (!r.ok) throw new Error('Could not add the slips to the spreadsheet');
+            added += rows.length;
+        }
+        psSetProgress('Done', 100);
+        await loadPayslips();
+        let msg = `${added} slip${added === 1 ? '' : 's'} added.`;
+        if (unread) msg += ` ${unread} could not be read automatically, so please type those details in.`;
+        if (dupes) msg += ` ${dupes} may already be in the list.`;
+        rptToast(msg, unread || dupes ? 'warn' : 'success');
+    } catch (e) {
+        console.error(e);
+        rptToast('Could not add the slips: ' + (e.message || 'please try again.'), 'error');
+        await loadPayslips();
+    } finally {
+        psBusy = false;
+        setTimeout(() => { document.getElementById('psProgress').style.display = 'none'; }, 1500);
+    }
+}
+
+
+// ===== Upload safety check =====
+// Looks at a file BEFORE it is accepted. The same rules run in the browser (so you can reject a risky file
+// before it is uploaded) and on the server (so it can't be skipped).
+// Result: { level: 'ok' | 'warn' | 'block', issues: [ 'plain-English reason', ... ] }
+// 'block' = never uploaded (a program, a virus test file...). 'warn' = looks suspicious, the person decides.
+// This is a safety net, NOT a full antivirus: it catches disguised programs, macro documents, PDFs with scripts
+// and known virus test files. It cannot promise that a file is virus-free.
+const FS_BLOCKED_EXT = ['exe', 'dll', 'bat', 'cmd', 'com', 'scr', 'msi', 'msp', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1',
+    'jar', 'hta', 'lnk', 'reg', 'pif', 'cpl', 'apk', 'dmg', 'sh', 'bash', 'app', 'iso', 'img', 'html', 'htm', 'xhtml', 'svg', 'swf'];
+const FS_MACRO_EXT = ['docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'xlam', 'ppam', 'xlsb'];
+const FS_ARCHIVE_EXT = ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'cab'];
+const FS_FULL_SCAN_MAX = 30 * 1024 * 1024;   // bigger files (e.g. videos) are only checked at the start
+
+function fsHas(bytes, offset, sig) {
+    if (bytes.length < offset + sig.length) return false;
+    for (let i = 0; i < sig.length; i++) if (bytes[offset + i] !== sig[i]) return false;
+    return true;
+}
+function fsAscii(s) { return Array.from(s).map(c => c.charCodeAt(0)); }
+
+function scanFileBytes(fileName, bytes, size) {
+    const issues = []; let level = 'ok';
+    const bump = (lv, msg) => { if (lv === 'block') issues.unshift(msg); else issues.push(msg); if (lv === 'block' || (lv === 'warn' && level === 'ok')) level = lv; };
+    const name = String(fileName || '');
+    const parts = name.toLowerCase().split('.');
+    const ext = parts.length > 1 ? parts[parts.length - 1].trim() : '';
+    const middle = parts.slice(1, -1).map(s => s.trim());
+
+    if (size === 0 || bytes.length === 0) bump('warn', 'The file is empty.');
+
+    // 1. file type that can run or carry scripts
+    if (FS_BLOCKED_EXT.includes(ext)) bump('block', `".${ext}" files are programs or scripts, not documents, and cannot be uploaded.`);
+    if (middle.some(m => FS_BLOCKED_EXT.includes(m)) && !FS_BLOCKED_EXT.includes(ext)) bump('warn', 'The file name has a hidden second extension (like "invoice.exe.pdf"), a common trick to disguise a program.');
+
+    // 2. what the file really is (ignores the name)
+    if (fsHas(bytes, 0, [0x4D, 0x5A])) bump('block', 'This file is a Windows program (.exe/.dll) even though it may be named like a document.');
+    else if (fsHas(bytes, 0, [0x7F, 0x45, 0x4C, 0x46])) bump('block', 'This file is a Linux program, not a document.');
+    else if (fsHas(bytes, 0, [0xCF, 0xFA, 0xED, 0xFE]) || fsHas(bytes, 0, [0xCE, 0xFA, 0xED, 0xFE]) || fsHas(bytes, 0, [0xCA, 0xFE, 0xBA, 0xBE])) bump('block', 'This file is a program, not a document.');
+    else if (fsHas(bytes, 0, [0x23, 0x21])) bump('block', 'This file is a script (it starts with "#!"), not a document.');
+
+    // 3. does the content match the name?
+    const mp4ok = fsHas(bytes, 4, fsAscii('ftyp')) || ['moov', 'mdat', 'free', 'wide', 'skip', 'pnot'].some(t => fsHas(bytes, 4, fsAscii(t)));
+    const checks = {
+        pdf: () => { const head = Array.from(bytes.slice(0, 1024)).map(c => String.fromCharCode(c)).join(''); return head.includes('%PDF'); },
+        png: () => fsHas(bytes, 0, [0x89, 0x50, 0x4E, 0x47]),
+        jpg: () => fsHas(bytes, 0, [0xFF, 0xD8, 0xFF]), jpeg: () => fsHas(bytes, 0, [0xFF, 0xD8, 0xFF]),
+        gif: () => fsHas(bytes, 0, fsAscii('GIF8')),
+        webp: () => fsHas(bytes, 0, fsAscii('RIFF')) && fsHas(bytes, 8, fsAscii('WEBP')),
+        docx: () => fsHas(bytes, 0, fsAscii('PK')), xlsx: () => fsHas(bytes, 0, fsAscii('PK')), pptx: () => fsHas(bytes, 0, fsAscii('PK')),
+        doc: () => fsHas(bytes, 0, [0xD0, 0xCF, 0x11, 0xE0]) || fsHas(bytes, 0, fsAscii('{\\rtf')),
+        xls: () => fsHas(bytes, 0, [0xD0, 0xCF, 0x11, 0xE0]) || fsHas(bytes, 0, fsAscii('<')) || fsHas(bytes, 0, fsAscii('PK')),
+        ppt: () => fsHas(bytes, 0, [0xD0, 0xCF, 0x11, 0xE0]),
+        mp4: () => mp4ok, mov: () => mp4ok, m4v: () => mp4ok
+    };
+    if (bytes.length >= 8 && checks[ext] && !checks[ext]()) bump('warn', `The contents do not look like a real ".${ext}" file. It may be something else with the wrong name.`);
+
+    // 4. macros, scripts and known virus signatures (small files are read completely)
+    const text = (bytes.length && typeof TextDecoder !== 'undefined') ? new TextDecoder('latin1').decode(bytes) : '';
+    if (text.includes('EICAR-STANDARD-ANTIVIRUS-TEST-FILE')) bump('block', 'This file contains the standard antivirus TEST signature (EICAR). Real antivirus programs treat it as a virus.');
+    if (FS_MACRO_EXT.includes(ext)) bump('warn', `".${ext}" documents can contain macros (small programs) that can run when opened.`);
+    if (['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'docm', 'xlsm', 'pptm'].includes(ext) && (text.includes('vbaProject.bin') || text.includes('_\0V\0B\0A\0_\0P\0R\0O\0J\0E\0C\0T\0'))) bump('warn', 'This Office document contains macros (hidden programs).');
+    if (ext === 'pdf' || /^%PDF/.test(text.slice(0, 1024))) {
+        if (/\/(JavaScript|JS)\b/.test(text)) bump('warn', 'This PDF contains JavaScript code. Normal scanned or printed documents do not.');
+        if (/\/Launch\b/.test(text)) bump('warn', 'This PDF can launch other programs when opened.');
+        if (/\/EmbeddedFile\b/.test(text)) bump('warn', 'This PDF has another file hidden inside it.');
+        if (/\/RichMedia\b/.test(text)) bump('warn', 'This PDF contains embedded media or Flash content.');
+    }
+    if (FS_ARCHIVE_EXT.includes(ext)) bump('warn', 'Compressed archives can hide other files inside them.');
+    if (size > FS_FULL_SCAN_MAX) issues.push('(Large file: only the start of the file could be checked.)');
+    return { level, issues };
+}
+
+// ===== Upload safety check: the review step the person sees before anything is uploaded =====
+async function fsScanFile(file) {
+    const n = file.size > FS_FULL_SCAN_MAX ? 65536 : file.size;
+    const bytes = new Uint8Array(await file.slice(0, n).arrayBuffer());
+    return scanFileBytes(file.name, bytes, file.size);
+}
+
+// Resolves { ok: false } if the person rejects (or a file is blocked), { ok: true, risky } otherwise.
+function secureUploadReview(files) {
+    return new Promise(async (resolve) => {
+        const results = [];
+        for (const f of files) {
+            try { results.push({ f, r: await fsScanFile(f) }); }
+            catch (e) { results.push({ f, r: { level: 'warn', issues: ['This file could not be checked.'] } }); }
+        }
+        const flagged = results.filter(x => x.r.level !== 'ok');
+        if (!flagged.length) { resolve({ ok: true, risky: false }); return; }
+        const hasBlock = flagged.some(x => x.r.level === 'block');
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px;';
+        const done = (val) => { ov.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
+        const onKey = (e) => { if (e.key === 'Escape') done({ ok: false }); };
+        document.addEventListener('keydown', onKey);
+        const clean = results.length - flagged.length;
+        ov.innerHTML = `
+            <div style="background:#fff; border-radius:14px; width:100%; max-width:540px; max-height:85vh; overflow:auto; box-shadow:0 20px 60px rgba(0,0,0,.35);">
+                <div style="padding:18px 22px; border-bottom:1px solid #E2E8F0; display:flex; align-items:center; gap:10px;">
+                    <span style="font-size:22px;">${hasBlock ? '&#128683;' : '&#9888;&#65039;'}</span>
+                    <div><div style="font-weight:800; font-size:17px; color:#1a365d;">Security check: ${hasBlock ? 'upload blocked' : 'please review'}</div>
+                    <div style="font-size:12.5px; color:#64748B;">${hasBlock ? 'A file looks dangerous and cannot be uploaded.' : 'Something about this file looks suspicious. You decide whether it goes up.'}</div></div>
+                </div>
+                <div style="padding:16px 22px;">
+                    ${flagged.map(x => `
+                        <div style="border:1.5px solid ${x.r.level === 'block' ? '#FCA5A5' : '#FCD34D'}; background:${x.r.level === 'block' ? '#FEF2F2' : '#FFFBEB'}; border-radius:10px; padding:11px 14px; margin-bottom:10px;">
+                            <div style="font-weight:700; font-size:13.5px; color:#1a365d; word-break:break-all;">${rptEsc(x.f.name)} <span style="font-weight:600; font-size:11.5px; color:${x.r.level === 'block' ? '#B91C1C' : '#92400E'};">${x.r.level === 'block' ? 'BLOCKED' : 'WARNING'}</span></div>
+                            <ul style="margin:6px 0 0 18px; padding:0; font-size:13px; color:#334155;">${x.r.issues.map(i => `<li>${rptEsc(i)}</li>`).join('')}</ul>
+                        </div>`).join('')}
+                    ${clean ? `<div style="font-size:12.5px; color:#166534;">&#10003; ${clean} other file${clean === 1 ? '' : 's'} passed the check.</div>` : ''}
+                    <div style="font-size:11.5px; color:#64748B; margin-top:10px;">This is a safety check, not a full antivirus. If you are not sure where the file came from, reject it.</div>
+                </div>
+                <div style="padding:14px 22px; border-top:1px solid #E2E8F0; display:flex; justify-content:flex-end; gap:10px;">
+                    ${hasBlock ? '' : '<button id="fsAnyway" class="wf-btn-secondary">Upload anyway</button>'}
+                    <button id="fsReject" class="wf-btn-primary">${hasBlock ? 'OK, cancel the upload' : 'Reject (do not upload)'}</button>
+                </div>
+            </div>`;
+        document.body.appendChild(ov);
+        ov.querySelector('#fsReject').onclick = () => done({ ok: false });
+        const any = ov.querySelector('#fsAnyway'); if (any) any.onclick = () => done({ ok: true, risky: true });
+    });
+}
+
+// Every upload in the app goes through fetch with a FormData body, so the check is added here once.
+(function installUploadGuard() {
+    const realFetch = window.fetch.bind(window);
+    const realAlert = window.alert.bind(window);
+    window.alert = function (msg) { if (Date.now() < (window.__quietAlertsUntil || 0)) return; return realAlert(msg); };
+    window.fetch = async function (url, opts) {
+        const body = opts && opts.body;
+        if (body instanceof FormData) {
+            const files = [];
+            for (const [, v] of body.entries()) if (v instanceof File && (v.name || v.size)) files.push(v);
+            if (files.length) {
+                const review = await secureUploadReview(files);
+                if (!review.ok) {
+                    // the screens that called us would say "Failed to upload"; this message is the accurate one
+                    window.__quietAlertsUntil = Date.now() + 2000;
+                    if (typeof rptToast === 'function') rptToast('Upload cancelled. The file was not uploaded.', 'warn');
+                    return new Response(JSON.stringify({ error: 'Upload cancelled: the security check rejected the file.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+                }
+                if (review.risky) opts = { ...opts, headers: { ...(opts.headers || {}), 'x-risk-ok': '1' } };
+            }
+        }
+        return realFetch(url, opts);
+    };
+})();
+
     </script>
 </body>
 </html>

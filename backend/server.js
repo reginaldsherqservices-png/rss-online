@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const multer = require('multer');
+const fs = require('fs');
 const XLSX = require('xlsx');
 require('dotenv').config();
 const pool = require('./db');
@@ -16,6 +17,133 @@ process.on('uncaughtException', (err) => {
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+
+// ===== Upload safety check (same rules as the browser, so it cannot be skipped) =====
+// ===== Upload safety check =====
+// Looks at a file BEFORE it is accepted. The same rules run in the browser (so you can reject a risky file
+// before it is uploaded) and on the server (so it can't be skipped).
+// Result: { level: 'ok' | 'warn' | 'block', issues: [ 'plain-English reason', ... ] }
+// 'block' = never uploaded (a program, a virus test file...). 'warn' = looks suspicious, the person decides.
+// This is a safety net, NOT a full antivirus: it catches disguised programs, macro documents, PDFs with scripts
+// and known virus test files. It cannot promise that a file is virus-free.
+const FS_BLOCKED_EXT = ['exe', 'dll', 'bat', 'cmd', 'com', 'scr', 'msi', 'msp', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1',
+    'jar', 'hta', 'lnk', 'reg', 'pif', 'cpl', 'apk', 'dmg', 'sh', 'bash', 'app', 'iso', 'img', 'html', 'htm', 'xhtml', 'svg', 'swf'];
+const FS_MACRO_EXT = ['docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'xlam', 'ppam', 'xlsb'];
+const FS_ARCHIVE_EXT = ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'cab'];
+const FS_FULL_SCAN_MAX = 30 * 1024 * 1024;   // bigger files (e.g. videos) are only checked at the start
+
+function fsHas(bytes, offset, sig) {
+    if (bytes.length < offset + sig.length) return false;
+    for (let i = 0; i < sig.length; i++) if (bytes[offset + i] !== sig[i]) return false;
+    return true;
+}
+function fsAscii(s) { return Array.from(s).map(c => c.charCodeAt(0)); }
+
+function scanFileBytes(fileName, bytes, size) {
+    const issues = []; let level = 'ok';
+    const bump = (lv, msg) => { if (lv === 'block') issues.unshift(msg); else issues.push(msg); if (lv === 'block' || (lv === 'warn' && level === 'ok')) level = lv; };
+    const name = String(fileName || '');
+    const parts = name.toLowerCase().split('.');
+    const ext = parts.length > 1 ? parts[parts.length - 1].trim() : '';
+    const middle = parts.slice(1, -1).map(s => s.trim());
+
+    if (size === 0 || bytes.length === 0) bump('warn', 'The file is empty.');
+
+    // 1. file type that can run or carry scripts
+    if (FS_BLOCKED_EXT.includes(ext)) bump('block', `".${ext}" files are programs or scripts, not documents, and cannot be uploaded.`);
+    if (middle.some(m => FS_BLOCKED_EXT.includes(m)) && !FS_BLOCKED_EXT.includes(ext)) bump('warn', 'The file name has a hidden second extension (like "invoice.exe.pdf"), a common trick to disguise a program.');
+
+    // 2. what the file really is (ignores the name)
+    if (fsHas(bytes, 0, [0x4D, 0x5A])) bump('block', 'This file is a Windows program (.exe/.dll) even though it may be named like a document.');
+    else if (fsHas(bytes, 0, [0x7F, 0x45, 0x4C, 0x46])) bump('block', 'This file is a Linux program, not a document.');
+    else if (fsHas(bytes, 0, [0xCF, 0xFA, 0xED, 0xFE]) || fsHas(bytes, 0, [0xCE, 0xFA, 0xED, 0xFE]) || fsHas(bytes, 0, [0xCA, 0xFE, 0xBA, 0xBE])) bump('block', 'This file is a program, not a document.');
+    else if (fsHas(bytes, 0, [0x23, 0x21])) bump('block', 'This file is a script (it starts with "#!"), not a document.');
+
+    // 3. does the content match the name?
+    const mp4ok = fsHas(bytes, 4, fsAscii('ftyp')) || ['moov', 'mdat', 'free', 'wide', 'skip', 'pnot'].some(t => fsHas(bytes, 4, fsAscii(t)));
+    const checks = {
+        pdf: () => { const head = Array.from(bytes.slice(0, 1024)).map(c => String.fromCharCode(c)).join(''); return head.includes('%PDF'); },
+        png: () => fsHas(bytes, 0, [0x89, 0x50, 0x4E, 0x47]),
+        jpg: () => fsHas(bytes, 0, [0xFF, 0xD8, 0xFF]), jpeg: () => fsHas(bytes, 0, [0xFF, 0xD8, 0xFF]),
+        gif: () => fsHas(bytes, 0, fsAscii('GIF8')),
+        webp: () => fsHas(bytes, 0, fsAscii('RIFF')) && fsHas(bytes, 8, fsAscii('WEBP')),
+        docx: () => fsHas(bytes, 0, fsAscii('PK')), xlsx: () => fsHas(bytes, 0, fsAscii('PK')), pptx: () => fsHas(bytes, 0, fsAscii('PK')),
+        doc: () => fsHas(bytes, 0, [0xD0, 0xCF, 0x11, 0xE0]) || fsHas(bytes, 0, fsAscii('{\\rtf')),
+        xls: () => fsHas(bytes, 0, [0xD0, 0xCF, 0x11, 0xE0]) || fsHas(bytes, 0, fsAscii('<')) || fsHas(bytes, 0, fsAscii('PK')),
+        ppt: () => fsHas(bytes, 0, [0xD0, 0xCF, 0x11, 0xE0]),
+        mp4: () => mp4ok, mov: () => mp4ok, m4v: () => mp4ok
+    };
+    if (bytes.length >= 8 && checks[ext] && !checks[ext]()) bump('warn', `The contents do not look like a real ".${ext}" file. It may be something else with the wrong name.`);
+
+    // 4. macros, scripts and known virus signatures (small files are read completely)
+    const text = (bytes.length && typeof TextDecoder !== 'undefined') ? new TextDecoder('latin1').decode(bytes) : '';
+    if (text.includes('EICAR-STANDARD-ANTIVIRUS-TEST-FILE')) bump('block', 'This file contains the standard antivirus TEST signature (EICAR). Real antivirus programs treat it as a virus.');
+    if (FS_MACRO_EXT.includes(ext)) bump('warn', `".${ext}" documents can contain macros (small programs) that can run when opened.`);
+    if (['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'docm', 'xlsm', 'pptm'].includes(ext) && (text.includes('vbaProject.bin') || text.includes('_\0V\0B\0A\0_\0P\0R\0O\0J\0E\0C\0T\0'))) bump('warn', 'This Office document contains macros (hidden programs).');
+    if (ext === 'pdf' || /^%PDF/.test(text.slice(0, 1024))) {
+        if (/\/(JavaScript|JS)\b/.test(text)) bump('warn', 'This PDF contains JavaScript code. Normal scanned or printed documents do not.');
+        if (/\/Launch\b/.test(text)) bump('warn', 'This PDF can launch other programs when opened.');
+        if (/\/EmbeddedFile\b/.test(text)) bump('warn', 'This PDF has another file hidden inside it.');
+        if (/\/RichMedia\b/.test(text)) bump('warn', 'This PDF contains embedded media or Flash content.');
+    }
+    if (FS_ARCHIVE_EXT.includes(ext)) bump('warn', 'Compressed archives can hide other files inside them.');
+    if (size > FS_FULL_SCAN_MAX) issues.push('(Large file: only the start of the file could be checked.)');
+    return { level, issues };
+}
+
+// Runs after multer on every upload route. Blocked files are deleted and refused. Suspicious files are refused
+// unless the person already saw the warning in the browser and chose "Upload anyway" (header x-risk-ok).
+function uploadScan(req, res, next) {
+  try {
+    const list = [];
+    if (req.file) list.push(req.file);
+    if (Array.isArray(req.files)) list.push(...req.files);
+    else if (req.files && typeof req.files === 'object') Object.values(req.files).forEach(a => list.push(...a));
+    let worst = 'ok';
+    const reasons = [];
+    for (const f of list) {
+      let bytes;
+      const cap = f.size > FS_FULL_SCAN_MAX ? 65536 : f.size;
+      if (f.buffer) bytes = f.buffer.subarray(0, cap);
+      else {
+        const fd = fs.openSync(f.path, 'r');
+        bytes = Buffer.alloc(cap);
+        fs.readSync(fd, bytes, 0, cap, 0);
+        fs.closeSync(fd);
+      }
+      const r = scanFileBytes(f.originalname, bytes, f.size);
+      if (r.level !== 'ok') {
+        reasons.push({ file: f.originalname, level: r.level, issues: r.issues });
+        console.warn(`UPLOAD CHECK (${r.level}) ${f.originalname}: ${r.issues.join(' | ')}`);
+        if (r.level === 'block' || worst === 'ok') worst = r.level;
+      }
+    }
+    const confirmed = String(req.headers['x-risk-ok'] || '') === '1';
+    if (worst === 'block' || (worst === 'warn' && !confirmed)) {
+      list.forEach(f => { if (f.path) fs.unlink(f.path, () => {}); });
+      const first = reasons[0];
+      return res.status(worst === 'block' ? 400 : 409).json({
+        error: (worst === 'block' ? 'Upload blocked for security reasons: ' : 'This file needs a security review: ') + first.file + ' – ' + first.issues[0],
+        issues: reasons,
+        needs_confirmation: worst === 'warn'
+      });
+    }
+    next();
+  } catch (err) {
+    console.error('UPLOAD CHECK ERROR:', err);
+    res.status(500).json({ error: 'Could not run the security check on the upload' });
+  }
+}
+// Express flattens these arrays, so "upload.single('x')" in the routes now means: receive the file, then check it.
+function withScan(m) {
+  return {
+    single: (n) => [m.single(n), uploadScan],
+    array: (...a) => [m.array(...a), uploadScan],
+    fields: (f) => [m.fields(f), uploadScan],
+    any: () => [m.any(), uploadScan]
+  };
+}
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, path.join(__dirname, 'uploads'));
@@ -25,11 +153,11 @@ const storage = multer.diskStorage({
     cb(null, uniqueName);
   }
 });
-const upload = multer({ storage });
+const upload = withScan(multer({ storage }));
 
 // Timesheet spreadsheet uploads are parsed in memory — we never need to keep
 // the raw clock-machine file itself, just the rows extracted from it.
-const memUpload = multer({ storage: multer.memoryStorage() });
+const memUpload = withScan(multer({ storage: multer.memoryStorage() }));
 
 app.use(cors());
 app.use(express.json({ limit: '8mb' }));
@@ -200,11 +328,186 @@ const remindersReady = (async () => {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
   await pool.query('CREATE INDEX IF NOT EXISTS reminders_owner_idx ON reminders (owner, remind_date)');
+  await pool.query('ALTER TABLE reminders ADD COLUMN IF NOT EXISTS link_training_id INTEGER');
+  await pool.query('ALTER TABLE reminders ADD COLUMN IF NOT EXISTS link_day TEXT');
+  await pool.query('ALTER TABLE reminders ADD COLUMN IF NOT EXISTS link_text TEXT');
 })().catch(err => console.error('Could not set up reminders:', err));
 
-const REMINDER_COLS = `id, title, note, to_char(remind_date, 'YYYY-MM-DD') AS remind_date, remind_time, done, done_at`;
+const REMINDER_COLS = `id, title, note, to_char(remind_date, 'YYYY-MM-DD') AS remind_date, remind_time, done, done_at, (link_training_id IS NOT NULL) AS synced`;
 const reminderDateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(v + 'T00:00:00Z').getTime());
 const reminderTimeOk = (v) => v === null || v === undefined || v === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v));
+
+
+// ===== Sync: weekly To-Do List <-> Calendar =====
+// A task that mentions a meeting, site visit, audit or training lives in both places and stays in step:
+//   - written on the To-Do List  -> shows on the Calendar on that weekday
+//   - written on the Calendar    -> shows on that weekday of the To-Do List (the week is created if it is missing)
+//   - edited, moved, ticked done (100%) or deleted on one side -> the other side follows
+// To change which words count, edit SYNC_WORDS.
+const SYNC_WORDS = /\b(meetings?|site[\s-]*visits?|audits?|trainings?)\b/i;
+const syncWorthy = (t) => SYNC_WORDS.test(String(t || ''));
+const SYNC_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const ymdPlus = (ymd, n) => { const d = new Date(String(ymd).slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const ymdDow = (ymd) => (new Date(String(ymd).slice(0, 10) + 'T00:00:00Z').getUTCDay() + 6) % 7; // 0 = Monday
+const zaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' });
+
+function syncWeekLabel(ws) {
+  const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const s = new Date(ws + 'T00:00:00Z'), e = new Date(ws + 'T00:00:00Z'); e.setUTCDate(e.getUTCDate() + 4);
+  return s.getUTCMonth() === e.getUTCMonth()
+    ? `${s.getUTCDate()}-${e.getUTCDate()} ${names[s.getUTCMonth()]} ${e.getUTCFullYear()}`
+    : `${s.getUTCDate()} ${names[s.getUTCMonth()]} - ${e.getUTCDate()} ${names[e.getUTCMonth()]} ${e.getUTCFullYear()}`;
+}
+async function syncEmployeeOf(owner) {
+  const r = await pool.query('SELECT employee_id FROM users WHERE username = $1', [owner]);
+  return r.rows.length ? r.rows[0].employee_id : null;
+}
+async function syncOwnerOf(employeeId) {
+  const r = await pool.query('SELECT username FROM users WHERE employee_id::text = $1::text ORDER BY id LIMIT 1', [String(employeeId)]);
+  return r.rows.length ? r.rows[0].username : null;
+}
+// keeps days / progress / updated lined up, the way the To-Do List expects
+function syncArrays(w, day) {
+  w.days = w.days || {}; w.progress = w.progress || {}; w.updated = w.updated || {};
+  const tasks = w.days[day] = Array.isArray(w.days[day]) ? w.days[day] : [];
+  const p = w.progress[day] = Array.isArray(w.progress[day]) ? w.progress[day] : [];
+  const u = w.updated[day] = Array.isArray(w.updated[day]) ? w.updated[day] : [];
+  while (p.length < tasks.length) p.push(null);
+  while (u.length < tasks.length) u.push(null);
+}
+function syncAddTask(w, day, text, prog, upd) {
+  syncArrays(w, day);
+  w.days[day].push(text); w.progress[day].push(prog); w.updated[day].push(upd);
+}
+function syncRemoveTask(w, day, text) {
+  syncArrays(w, day);
+  const i = w.days[day].findIndex(t => String(t).trim() === String(text).trim());
+  if (i < 0) return null;
+  const out = { prog: w.progress[day][i], upd: w.updated[day][i] };
+  w.days[day].splice(i, 1); w.progress[day].splice(i, 1); w.updated[day].splice(i, 1);
+  return out;
+}
+async function syncSaveWeek(id, w) {
+  await pool.query(`UPDATE trainings SET extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb), ARRAY['weekly_tasks'], $2::jsonb) WHERE id = $1`, [id, JSON.stringify(w)]);
+}
+async function syncFindOrCreateWeek(employeeId, ws) {
+  const f = await pool.query(
+    `SELECT id, extra_data->'weekly_tasks' AS w FROM trainings
+      WHERE category = 'RSS In-House Training' AND created_by::text = $1::text AND (extra_data->'weekly_tasks'->>'week_start') LIKE $2
+      ORDER BY id LIMIT 1`, [String(employeeId), ws + '%']);
+  if (f.rows.length) return { id: f.rows[0].id, w: f.rows[0].w };
+  const w = { week_start: ws, week_end: ymdPlus(ws, 4), week_label: syncWeekLabel(ws), days: {}, progress: {}, updated: {} };
+  SYNC_DAYS.forEach(d => { w.days[d] = []; w.progress[d] = []; w.updated[d] = []; });
+  const c = await pool.query(
+    `INSERT INTO trainings (category, title, training_date, created_by, extra_data) VALUES ('RSS In-House Training', $1, $2, $3, $4::jsonb) RETURNING id`,
+    [w.week_label, ws, employeeId, JSON.stringify({ weekly_tasks: w })]);
+  return { id: c.rows[0].id, w };
+}
+
+// To-Do List saved -> make the Calendar match (add, move, tick done, remove).
+async function syncTodoToCalendar(trainingId, weekly) {
+  const tr = await pool.query('SELECT created_by FROM trainings WHERE id = $1', [trainingId]);
+  if (!tr.rows.length || tr.rows[0].created_by === null) return;
+  const owner = await syncOwnerOf(tr.rows[0].created_by);
+  if (!owner) return;                       // this person has no login, so no calendar
+  await remindersReady;
+  const ws = String(weekly.week_start).slice(0, 10);
+  const existing = (await pool.query('SELECT id, link_day, link_text FROM reminders WHERE owner = $1 AND link_training_id = $2', [owner, trainingId])).rows;
+  const used = new Set();
+  const wanted = [];
+  SYNC_DAYS.forEach((day, idx) => {
+    (Array.isArray(weekly.days && weekly.days[day]) ? weekly.days[day] : []).forEach((text, i) => {
+      const t = String(text).trim();
+      if (!t || !syncWorthy(t)) return;
+      const prog = weekly.progress && Array.isArray(weekly.progress[day]) ? weekly.progress[day][i] : null;
+      wanted.push({ day, text: t, date: ymdPlus(ws, idx), done: Number(prog) === 100 });
+    });
+  });
+  const pending = [];
+  for (const x of wanted) {           // 1st pass: same day + same words
+    const m = existing.find(e => !used.has(e.id) && e.link_day === x.day && e.link_text === x.text);
+    if (m) { used.add(m.id); x.id = m.id; } else pending.push(x);
+  }
+  for (const x of pending) {          // 2nd pass: the task moved to another day of the week
+    const m = existing.find(e => !used.has(e.id) && e.link_text === x.text);
+    if (m) { used.add(m.id); x.id = m.id; }
+  }
+  for (const x of wanted) {
+    if (x.id) {
+      await pool.query(
+        `UPDATE reminders SET remind_date = $2, title = $3, link_day = $4, link_text = $3, done = $5,
+                done_at = CASE WHEN $5 THEN COALESCE(done_at, NOW()) ELSE NULL END WHERE id = $1`,
+        [x.id, x.date, x.text, x.day, x.done]);
+    } else {
+      await pool.query(
+        `INSERT INTO reminders (owner, title, remind_date, done, done_at, link_training_id, link_day, link_text)
+         VALUES ($1, $2, $3, $4, CASE WHEN $4 THEN NOW() ELSE NULL END, $5, $6, $2)`,
+        [owner, x.text, x.date, x.done, trainingId, x.day]);
+    }
+  }
+  const stale = existing.filter(e => !used.has(e.id)).map(e => e.id);
+  if (stale.length) await pool.query('DELETE FROM reminders WHERE id = ANY($1::int[])', [stale]);
+}
+
+// Calendar item saved -> make the To-Do List match. Returns a short message for the person, or null.
+async function syncReminderToTodo(owner, r, ch) {
+  ch = ch || {};
+  const linked = r.link_training_id !== null && r.link_training_id !== undefined;
+  if (!linked && !syncWorthy(r.title)) return null;
+  const employeeId = await syncEmployeeOf(owner);
+  if (!employeeId) return null;
+  const date = String(r.remind_date).slice(0, 10);
+  const dow = ymdDow(date);
+  const title = String(r.title).trim();
+  let prog = r.done ? 100 : 0;
+  if (linked) {
+    const cur = await pool.query(`SELECT extra_data->'weekly_tasks' AS w FROM trainings WHERE id = $1`, [r.link_training_id]);
+    const w = cur.rows.length ? cur.rows[0].w : null;
+    if (w && w.week_start) {
+      const sameWeek = dow <= 4 && ymdPlus(date, -dow) === String(w.week_start).slice(0, 10);
+      syncArrays(w, r.link_day);
+      const idx = w.days[r.link_day].findIndex(t => String(t).trim() === r.link_text);
+      if (idx >= 0 && sameWeek) {
+        const p = w.progress[r.link_day][idx], u = w.updated[r.link_day][idx];
+        let newProg = p;
+        if (ch.done) newProg = r.done ? 100 : (Number(p) === 100 ? 0 : p);
+        const newDay = SYNC_DAYS[dow];
+        const changed = title !== r.link_text || newDay !== r.link_day || newProg !== p;
+        if (newDay === r.link_day) {
+          w.days[newDay][idx] = title; w.progress[newDay][idx] = newProg; w.updated[newDay][idx] = changed ? zaToday() : u;
+        } else {
+          syncRemoveTask(w, r.link_day, r.link_text);
+          syncAddTask(w, newDay, title, newProg, zaToday());
+        }
+        await syncSaveWeek(r.link_training_id, w);
+        await pool.query('UPDATE reminders SET link_day = $1, link_text = $2 WHERE id = $3', [newDay, title, r.id]);
+        return `Also updated on your To-Do List (${newDay}).`;
+      }
+      if (idx >= 0) {                              // it moved to another week (or a weekend): take it off this week's list
+        const gone = syncRemoveTask(w, r.link_day, r.link_text);
+        if (gone && gone.prog !== null && gone.prog !== undefined) prog = Number(gone.prog);
+        await syncSaveWeek(r.link_training_id, w);
+      }
+    }
+    await pool.query('UPDATE reminders SET link_training_id = NULL, link_day = NULL, link_text = NULL WHERE id = $1', [r.id]);
+  }
+  if (dow > 4) return 'Saved. Weekends are not on the Monday to Friday To-Do List, so this one is only on the Calendar.';
+  const wk = await syncFindOrCreateWeek(employeeId, ymdPlus(date, -dow));
+  const day = SYNC_DAYS[dow];
+  syncAddTask(wk.w, day, title, prog, zaToday());
+  await syncSaveWeek(wk.id, wk.w);
+  await pool.query('UPDATE reminders SET link_training_id = $1, link_day = $2, link_text = $3 WHERE id = $4', [wk.id, day, title, r.id]);
+  return `Also added to your To-Do List (${day}).`;
+}
+
+// Calendar item deleted -> take it off the To-Do List too.
+async function syncRemoveReminderFromTodo(r) {
+  if (!r || r.link_training_id === null || r.link_training_id === undefined) return;
+  const cur = await pool.query(`SELECT extra_data->'weekly_tasks' AS w FROM trainings WHERE id = $1`, [r.link_training_id]);
+  const w = cur.rows.length ? cur.rows[0].w : null;
+  if (!w) return;
+  if (syncRemoveTask(w, r.link_day, r.link_text)) await syncSaveWeek(r.link_training_id, w);
+}
 
 app.get('/api/reminders', async (req, res) => {
   try {
@@ -233,7 +536,15 @@ app.post('/api/reminders', async (req, res) => {
     const r = await pool.query(
       `INSERT INTO reminders (owner, title, note, remind_date, remind_time) VALUES ($1,$2,$3,$4,$5) RETURNING ${REMINDER_COLS}`,
       [who, title, note, req.body.remind_date, time]);
-    res.json(r.rows[0]);
+    const out = r.rows[0];
+    try {
+      const raw = (await pool.query(`SELECT id, owner, title, done, link_training_id, link_day, link_text, to_char(remind_date, 'YYYY-MM-DD') AS remind_date FROM reminders WHERE id = $1`, [out.id])).rows[0];
+      const note2 = await syncReminderToTodo(who, raw, {});
+      if (note2) out.sync_note = note2;
+      const again = (await pool.query(`SELECT ${REMINDER_COLS} FROM reminders WHERE id = $1`, [out.id])).rows[0];
+      Object.assign(out, again);
+    } catch (e) { console.error('SYNC (calendar to to-do) ERROR:', e); }
+    res.json(out);
   } catch (err) {
     console.error('REMINDER CREATE ERROR:', err);
     res.status(500).json({ error: 'Error saving the reminder' });
@@ -272,7 +583,15 @@ app.put('/api/reminders/:id', async (req, res) => {
     const r = await pool.query(
       `UPDATE reminders SET ${sets.join(', ')} WHERE id = $${vals.length - 1} AND owner = $${vals.length} RETURNING ${REMINDER_COLS}`, vals);
     if (!r.rows.length) return res.status(404).json({ error: 'Reminder not found.' });
-    res.json(r.rows[0]);
+    const out = r.rows[0];
+    try {
+      const raw = (await pool.query(`SELECT id, owner, title, done, link_training_id, link_day, link_text, to_char(remind_date, 'YYYY-MM-DD') AS remind_date FROM reminders WHERE id = $1`, [out.id])).rows[0];
+      const note2 = await syncReminderToTodo(who, raw, { done: b.done !== undefined });
+      if (note2) out.sync_note = note2;
+      const again = (await pool.query(`SELECT ${REMINDER_COLS} FROM reminders WHERE id = $1`, [out.id])).rows[0];
+      Object.assign(out, again);
+    } catch (e) { console.error('SYNC (calendar to to-do) ERROR:', e); }
+    res.json(out);
   } catch (err) {
     console.error('REMINDER UPDATE ERROR:', err);
     res.status(500).json({ error: 'Error saving the reminder' });
@@ -283,6 +602,11 @@ app.delete('/api/reminders/:id', async (req, res) => {
   try {
     const who = recycleWho(req);
     if (!who) return res.status(400).json({ error: 'Please log in again.' });
+    await remindersReady;
+    try {
+      const before = (await pool.query(`SELECT id, owner, title, done, link_training_id, link_day, link_text, to_char(remind_date, 'YYYY-MM-DD') AS remind_date FROM reminders WHERE id = $1 AND owner = $2`, [req.params.id, who])).rows[0];
+      if (before) await syncRemoveReminderFromTodo(before);
+    } catch (e) { console.error('SYNC (calendar delete) ERROR:', e); }
     await recycleTx(async (db) => {
       await recycleCapture(db, req, 'reminder', (r) => ({ label: r.title || 'Reminder', detail: r.remind_date ? `Reminder for ${String(r.remind_date).slice(0, 10)}` : null }),
         [{ table: 'reminders', where: 'id = $1 AND owner = $2', params: [req.params.id, who] }]);
@@ -1279,6 +1603,8 @@ app.delete('/api/trainings/:id', async (req, res) => {
         { table: 'training_completions', where: 'training_id = $1', params: [id] }
       ]);
       await db.query('DELETE FROM trainings WHERE id = $1', [id]);
+      await remindersReady;
+      await db.query('DELETE FROM reminders WHERE link_training_id = $1', [id]);
     });
     res.json({ success: true });
   } catch (err) {
@@ -1469,6 +1795,7 @@ app.put('/api/trainings/:id/weekly-tasks', async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Training not found' });
     }
+    try { await syncTodoToCalendar(id, weeklyData); } catch (e) { console.error('SYNC (to-do to calendar) ERROR:', e); }
     res.json(result.rows[0]);
   } catch (err) {
     console.error("EXACT WEEKLY TASKS SAVE ERROR:", err);
@@ -2076,9 +2403,15 @@ app.patch('/api/rss-learners/:id/signature', async (req, res) => {
 
 // ============ RSS TRAINING MANUALS ============
 
+// A course can hold manuals, a blank training register, and (for fire training) a presentation, video, test and memo.
+// Same table, told apart by doc_kind.
+const rssDocKindReady = pool.query(`ALTER TABLE rss_training_manuals ADD COLUMN IF NOT EXISTS doc_kind TEXT NOT NULL DEFAULT 'manual'`)
+  .catch(err => console.error('Could not add doc_kind to rss_training_manuals:', err));
+
 app.get('/api/rss-manuals', async (req, res) => {
   const { training_type } = req.query;
   try {
+    await rssDocKindReady;
     let query = 'SELECT * FROM rss_training_manuals';
     let params = [];
     if (training_type) {
@@ -2096,15 +2429,17 @@ app.get('/api/rss-manuals', async (req, res) => {
 
 app.post('/api/rss-manuals', upload.single('manual'), async (req, res) => {
   const { training_type, uploaded_by } = req.body;
+  const docKind = ['register', 'presentation', 'video', 'test', 'memo'].includes(req.body.doc_kind) ? req.body.doc_kind : 'manual';
   if (!training_type || !req.file) {
     return res.status(400).json({ error: 'training_type and a file are required' });
   }
   try {
+    await rssDocKindReady;
     const filePath = 'uploads/' + req.file.filename;
     const result = await pool.query(
-      `INSERT INTO rss_training_manuals (training_type, file_name, file_path, uploaded_by)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [training_type, req.file.originalname, filePath, uploaded_by || null]
+      `INSERT INTO rss_training_manuals (training_type, file_name, file_path, uploaded_by, doc_kind)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [training_type, req.file.originalname, filePath, uploaded_by || null, docKind]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -2117,7 +2452,7 @@ app.delete('/api/rss-manuals/:id', async (req, res) => {
   const { id } = req.params;
   try {
     await recycleTx(async (db) => {
-      await recycleCapture(db, req, 'rss_manual', (m) => ({ label: m.file_name || 'Manual', detail: m.training_type || null }),
+      await recycleCapture(db, req, 'rss_manual', (m) => ({ label: m.file_name || ({ register: 'Training register', presentation: 'Presentation', video: 'Training video', test: 'Test', memo: 'Test memorandum' }[m.doc_kind] || 'Manual'), detail: m.training_type || null }),
         [{ table: 'rss_training_manuals', where: 'id = $1', params: [id] }]);
       await db.query('DELETE FROM rss_training_manuals WHERE id = $1', [id]);
     });
@@ -3589,6 +3924,232 @@ app.delete('/api/learned-entries/:id', async (req, res) => {
 ensureLearnedTables().catch(err => console.error('Could not create learned entries table:', err));
 
 // Start Server
+// ===== Payslips (Finance → Monthly Slips → Petrol / Tollgate) =====
+// Britney uploads petrol and tollgate slips (photos or PDFs). The browser reads the text on each slip and sends
+// one spreadsheet row per slip. The original file is kept in the database so it can be opened again later.
+const payslipsReady = (async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS payslip_files (
+      id SERIAL PRIMARY KEY,
+      original_name TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      uploaded_by TEXT,
+      uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS payslips (
+      id SERIAL PRIMARY KEY,
+      kind TEXT NOT NULL,
+      file_id INTEGER,
+      page INTEGER NOT NULL DEFAULT 1,
+      slip_date DATE,
+      amount NUMERIC(12,2),
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      checked BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query('CREATE INDEX IF NOT EXISTS payslips_kind_date ON payslips (kind, slip_date)');
+})().catch(err => console.error('Could not set up payslips:', err));
+
+// The spreadsheet columns for each kind of slip. "date" and "amount" are real columns, the rest live in `data`.
+const PAYSLIP_COLS = {
+  petrol: [
+    { key: 'slip_date', label: 'Date', type: 'date' }, { key: 'time', label: 'Time', type: 'text' },
+    { key: 'place', label: 'Station', type: 'text' }, { key: 'fuel', label: 'Fuel', type: 'text' },
+    { key: 'litres', label: 'Litres', type: 'number' }, { key: 'amount', label: 'Amount (R)', type: 'money' },
+    { key: 'card', label: 'Card no.', type: 'text' }, { key: 'slip_no', label: 'Slip no.', type: 'text' }
+  ],
+  toll: [
+    { key: 'slip_date', label: 'Date', type: 'date' }, { key: 'time', label: 'Time', type: 'text' },
+    { key: 'place', label: 'Plaza', type: 'text' }, { key: 'lane', label: 'Lane', type: 'text' },
+    { key: 'vclass', label: 'Class', type: 'text' }, { key: 'amount', label: 'Toll fee (R)', type: 'money' },
+    { key: 'vat', label: 'VAT (R)', type: 'money' }, { key: 'trans_no', label: 'Slip no. (Trans. no.)', type: 'text' },
+    { key: 'card', label: 'Card no.', type: 'text' }
+  ]
+};
+const PAYSLIP_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+const psUpload = withScan(multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } }));
+const psKind = (v) => (v === 'petrol' || v === 'toll') ? v : null;
+const psDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+const psMoney = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(String(v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : Math.round(n * 100) / 100; };
+
+// Keeps only the columns that belong to this kind, trimmed, so nothing odd can be stored.
+function psClean(kind, body) {
+  const data = {};
+  for (const c of PAYSLIP_COLS[kind]) {
+    if (c.key === 'slip_date' || c.key === 'amount') continue;
+    let v = body[c.key];
+    if (c.type === 'money' || c.type === 'number') { const n = psMoney(v); data[c.key] = n === null ? null : n; }
+    else data[c.key] = String(v == null ? '' : v).trim().slice(0, 120);
+  }
+  if (body.flag) data.flag = String(body.flag).slice(0, 200);
+  return { slip_date: psDate(body.slip_date), amount: psMoney(body.amount), data };
+}
+
+// Anyone signed in may use these; the Payslips menu itself is only shown on Britney's side (and to the admin
+// while switched into her account). Like the rest of the app, this relies on the sign-in headers.
+function psAllowed(req) {
+  const role = String(req.headers['x-user-role'] || '').toLowerCase();
+  return role === 'admin' || role === 'manager' || role === 'intern';
+}
+
+app.post('/api/payslips/files', psUpload.single('file'), async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  const f = req.file;
+  if (!f) return res.status(400).json({ error: 'No file was received' });
+  if (!PAYSLIP_FILE_TYPES.includes(f.mimetype)) return res.status(400).json({ error: 'Only photos (JPG, PNG) and PDF files can be uploaded' });
+  try {
+    await payslipsReady;
+    const name = Buffer.from(f.originalname, 'latin1').toString('utf8').slice(0, 200);
+    const r = await pool.query(
+      'INSERT INTO payslip_files (original_name, mime, size, data, uploaded_by) VALUES ($1,$2,$3,$4,$5) RETURNING id, original_name, mime, size',
+      [name, f.mimetype, f.size, f.buffer, recycleWho(req)]);
+    res.json(r.rows[0]);
+  } catch (err) {
+    console.error('PAYSLIP FILE SAVE ERROR:', err);
+    res.status(500).json({ error: 'Could not save the file' });
+  }
+});
+
+app.get('/api/payslips/files/:id', async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  try {
+    await payslipsReady;
+    const r = await pool.query('SELECT original_name, mime, data FROM payslip_files WHERE id = $1', [parseInt(req.params.id, 10) || 0]);
+    if (!r.rows.length) return res.status(404).json({ error: 'File not found' });
+    res.setHeader('Content-Type', r.rows[0].mime);
+    res.setHeader('Content-Disposition', 'inline; filename="' + r.rows[0].original_name.replace(/[^\w.\- ]/g, '_') + '"');
+    res.send(r.rows[0].data);
+  } catch (err) {
+    console.error('PAYSLIP FILE READ ERROR:', err);
+    res.status(500).json({ error: 'Could not open the file' });
+  }
+});
+
+const PAYSLIP_SELECT = `SELECT p.id, p.kind, p.file_id, p.page, to_char(p.slip_date,'YYYY-MM-DD') AS slip_date, p.amount, p.data, p.checked, p.created_at,
+                               f.original_name AS file_name
+                          FROM payslips p LEFT JOIN payslip_files f ON f.id = p.file_id`;
+const psFlat = (r) => ({ id: r.id, kind: r.kind, file_id: r.file_id, page: r.page, file_name: r.file_name, checked: r.checked,
+  slip_date: r.slip_date, amount: r.amount === null ? null : Number(r.amount), ...(r.data || {}) });
+
+app.get('/api/payslips', async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  const kind = psKind(req.query.kind);
+  if (!kind) return res.status(400).json({ error: 'kind must be petrol or toll' });
+  try {
+    await payslipsReady;
+    const r = await pool.query(`${PAYSLIP_SELECT} WHERE p.kind = $1 ORDER BY p.slip_date DESC NULLS LAST, p.id DESC`, [kind]);
+    res.json({ columns: PAYSLIP_COLS[kind], rows: r.rows.map(psFlat) });
+  } catch (err) {
+    console.error('PAYSLIPS LIST ERROR:', err);
+    res.status(500).json({ error: 'Error loading the payslips' });
+  }
+});
+
+// Adds one row per slip that the browser read (everything starts as "needs checking").
+app.post('/api/payslips', async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  const kind = psKind(req.body && req.body.kind);
+  const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows.slice(0, 100) : [];
+  if (!kind || !rows.length) return res.status(400).json({ error: 'Nothing to save' });
+  try {
+    await payslipsReady;
+    const out = [];
+    for (const b of rows) {
+      const c = psClean(kind, b || {});
+      const fileId = parseInt(b && b.file_id, 10) || null;
+      const r = await pool.query(
+        `INSERT INTO payslips (kind, file_id, page, slip_date, amount, data, created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING id`,
+        [kind, fileId, parseInt(b && b.page, 10) || 1, c.slip_date, c.amount, JSON.stringify(c.data), recycleWho(req)]);
+      out.push(r.rows[0].id);
+    }
+    res.json({ ids: out });
+  } catch (err) {
+    console.error('PAYSLIPS ADD ERROR:', err);
+    res.status(500).json({ error: 'Could not save the payslips' });
+  }
+});
+
+app.put('/api/payslips/:id', async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  try {
+    await payslipsReady;
+    const cur = await pool.query(`SELECT kind, to_char(slip_date,'YYYY-MM-DD') AS slip_date, amount, data FROM payslips WHERE id = $1`, [parseInt(req.params.id, 10) || 0]);
+    if (!cur.rows.length) return res.status(404).json({ error: 'Payslip not found' });
+    const old = cur.rows[0];
+    // anything not sent keeps its current value
+    const c = psClean(old.kind, { slip_date: old.slip_date, amount: old.amount, ...(old.data || {}), ...(req.body || {}), flag: (req.body && 'flag' in req.body) ? req.body.flag : '' });
+    if (!c.data.flag) delete c.data.flag;
+    const checked = req.body && typeof req.body.checked === 'boolean' ? req.body.checked : null;
+    const r = await pool.query(
+      `UPDATE payslips SET slip_date = $2, amount = $3, data = $4::jsonb, checked = COALESCE($5, checked) WHERE id = $1 RETURNING id`,
+      [req.params.id, c.slip_date, c.amount, JSON.stringify(c.data), checked]);
+    const row = await pool.query(`${PAYSLIP_SELECT} WHERE p.id = $1`, [r.rows[0].id]);
+    res.json(psFlat(row.rows[0]));
+  } catch (err) {
+    console.error('PAYSLIP UPDATE ERROR:', err);
+    res.status(500).json({ error: 'Could not save the change' });
+  }
+});
+
+// Deleting sends the row to the Recycle Bin (the stored slip file is kept, so it can be restored).
+app.delete('/api/payslips/:id', async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  try {
+    await payslipsReady;
+    await recycleReady;
+    const id = parseInt(req.params.id, 10) || 0;
+    const done = await recycleTx(async (db) => {
+      const n = await recycleCapture(db, req, 'payslip', (p) => ({
+        label: (p.kind === 'toll' ? 'Tollgate slip' : 'Petrol slip') + (p.slip_date ? ' ' + String(p.slip_date).slice(0, 10) : ''),
+        detail: [(p.data && p.data.place) || '', p.amount != null ? 'R ' + Number(p.amount).toFixed(2) : ''].filter(Boolean).join(' · ') || null
+      }), [{ table: 'payslips', where: 'id = $1', params: [id] }]);
+      if (n) await db.query('DELETE FROM payslips WHERE id = $1', [id]);
+      return n;
+    });
+    if (!done) return res.status(404).json({ error: 'Payslip not found' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('PAYSLIP DELETE ERROR:', err);
+    res.status(500).json({ error: 'Could not delete the payslip' });
+  }
+});
+
+// Download the spreadsheet as an Excel file.
+app.get('/api/payslips/export', async (req, res) => {
+  if (!psAllowed(req)) return res.status(403).json({ error: 'Not allowed' });
+  const kind = psKind(req.query.kind);
+  if (!kind) return res.status(400).json({ error: 'kind must be petrol or toll' });
+  try {
+    await payslipsReady;
+    const r = await pool.query(`${PAYSLIP_SELECT} WHERE p.kind = $1 ORDER BY p.slip_date ASC NULLS LAST, p.id ASC`, [kind]);
+    const cols = PAYSLIP_COLS[kind];
+    const aoa = [cols.map(c => c.label).concat(['Checked'])];
+    let total = 0;
+    r.rows.map(psFlat).forEach(p => {
+      aoa.push(cols.map(c => { const v = p[c.key]; return v === null || v === undefined ? '' : v; }).concat([p.checked ? 'Yes' : 'No']));
+      total += Number(p.amount) || 0;
+    });
+    const amtIdx = cols.findIndex(c => c.key === 'amount');
+    const totalRow = cols.map(() => ''); totalRow[0] = 'TOTAL'; totalRow[amtIdx] = Math.round(total * 100) / 100;
+    aoa.push(totalRow.concat(['']));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = cols.map(c => ({ wch: Math.max(12, c.label.length + 4) })).concat([{ wch: 9 }]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, kind === 'toll' ? 'Tollgate' : 'Petrol');
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${kind === 'toll' ? 'Tollgate' : 'Petrol'}-slips.xlsx"`);
+    res.send(buf);
+  } catch (err) {
+    console.error('PAYSLIPS EXPORT ERROR:', err);
+    res.status(500).json({ error: 'Could not make the Excel file' });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`RSS Online server is running on port ${PORT}`);
 });
