@@ -2154,12 +2154,8 @@ app.get('/api/rss-learners', async (req, res) => {
       query += ` AND valid_until IS NOT NULL AND valid_until < CURRENT_DATE`;
     }
 
-    // Ascending by certificate number: year first, then the running number at the end
-    // (so ...2025/029 comes before ...2025/030 whatever the prefix). Records without a number go last.
-    query += String.raw` ORDER BY
-      NULLIF(substring(certificate_number from '(\d{4})/\d+\s*$'), '')::int ASC NULLS LAST,
-      NULLIF(substring(certificate_number from '/(\d+)\s*$'), '')::int ASC NULLS LAST,
-      date_of_training ASC NULLS LAST, id ASC`;
+    // Newest first: the learner added most recently is at the top.
+    query += ' ORDER BY id DESC';
 
     const result = await pool.query(query, params);
     res.json(result.rows);
@@ -2169,24 +2165,25 @@ app.get('/api/rss-learners', async (req, res) => {
   }
 });
 
-// ---- Certificate numbers: PREFIX + YEAR + / + 3-digit counter (e.g. CBFF2025/023) ----
-// The prefix depends on the type of training, but the counter is ONE running count for the
-// whole year across all trainings. The next number continues after the highest number already
-// used in that year, so numbers typed by hand (to match older records) are respected.
+// ---- Certificate numbers: PREFIX + YEAR + / + 3-digit counter (e.g. HIRA2025/038) ----
+// Every type of training has its own count, and the count starts again at 001 each year.
+// (So the first HIRA of the year is HIRA2026/001 and the first Accident/Incident one is also 001.)
+// The next number continues after the highest number already used for THAT prefix in THAT year,
+// so numbers typed by hand (to match older records) are respected.
 async function nextCertificateNumber(trainingType, year, db) {
   db = db || pool;
   const typeResult = await db.query('SELECT prefix FROM rss_training_types WHERE name = $1', [trainingType]);
   const prefix = (typeResult.rows[0] && typeResult.rows[0].prefix) || String(trainingType || '').substring(0, 2).toUpperCase();
   const used = await db.query(
     'SELECT certificate_number FROM rss_training_learners WHERE certificate_number IS NOT NULL AND certificate_number LIKE $1',
-    [`%${year}/%`]
+    [`${prefix}${year}/%`]
   );
   let maxSeq = 0;
   used.rows.forEach(r => {
-    const m = /(\d{4})\/(\d+)\s*$/.exec(String(r.certificate_number));
-    if (m && parseInt(m[1], 10) === year) {
-      const n = parseInt(m[2], 10);
-      if (n > maxSeq) maxSeq = n;
+    const num = String(r.certificate_number).trim();
+    if (num.toUpperCase().startsWith(`${prefix}${year}/`.toUpperCase())) {
+      const m = /\/(\d+)\s*$/.exec(num);
+      if (m) { const n = parseInt(m[1], 10); if (n > maxSeq) maxSeq = n; }
     }
   });
   const seq = maxSeq + 1;
@@ -4143,6 +4140,522 @@ app.get('/api/payslips/export', async (req, res) => {
     console.error('PAYSLIPS EXPORT ERROR:', err);
     res.status(500).json({ error: 'Could not make the Excel file' });
   }
+});
+
+
+// ===================== Community (channels + chat for everyone) =====================
+// Channels (General, Content, IT, Safety ...) hold messages. Everyone can read and write in every channel and add
+// new channels. Only an admin can rename or remove a channel. People delete their own messages; an admin can delete
+// any. A deleted message goes to the Recycle Bin. New messages reach open screens instantly (server-sent events).
+const communityReady = (async () => {
+  await pool.query(`CREATE TABLE IF NOT EXISTS community_channels (
+    id SERIAL PRIMARY KEY, name VARCHAR(40) NOT NULL, description TEXT, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS community_channels_name_idx ON community_channels (LOWER(name))');
+  await pool.query(`CREATE TABLE IF NOT EXISTS community_files (
+    id SERIAL PRIMARY KEY, original_name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER, data BYTEA NOT NULL)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS community_messages (
+    id SERIAL PRIMARY KEY, channel_id INTEGER NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE,
+    author TEXT NOT NULL, author_name TEXT, body TEXT, reply_to INTEGER, file_id INTEGER, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  await pool.query('ALTER TABLE community_files ADD COLUMN IF NOT EXISTS path TEXT');
+  await pool.query('ALTER TABLE community_files ALTER COLUMN data DROP NOT NULL');
+  await pool.query('CREATE INDEX IF NOT EXISTS community_messages_idx ON community_messages (channel_id, id)');
+  await pool.query(`CREATE TABLE IF NOT EXISTS community_reads (
+    username TEXT NOT NULL, channel_id INTEGER NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE,
+    last_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (username, channel_id))`);
+  await pool.query('ALTER TABLE community_channels ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE');
+  await pool.query(`CREATE TABLE IF NOT EXISTS community_members (
+    channel_id INTEGER NOT NULL REFERENCES community_channels(id) ON DELETE CASCADE, username TEXT NOT NULL, PRIMARY KEY (channel_id, username))`);
+  await pool.query('ALTER TABLE community_messages ADD COLUMN IF NOT EXISTS imported_from TEXT');
+  await pool.query('ALTER TABLE community_messages ADD COLUMN IF NOT EXISTS import_key TEXT');
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS community_messages_import_idx ON community_messages (channel_id, import_key) WHERE import_key IS NOT NULL');
+  await pool.query('CREATE INDEX IF NOT EXISTS community_messages_time_idx ON community_messages (channel_id, created_at, id)');
+  await pool.query('CREATE TABLE IF NOT EXISTS community_aliases (label TEXT PRIMARY KEY, display TEXT NOT NULL)');
+  const n = await pool.query('SELECT COUNT(*)::int AS n FROM community_channels');
+  if (!n.rows[0].n) {
+    for (const [nm, d] of [['General', 'Everyone, everything'], ['Content', 'Content and training material'], ['IT', 'Systems and technical help'], ['Safety', 'Safety, health and environment']]) {
+      await pool.query('INSERT INTO community_channels (name, description, created_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [nm, d, 'system']);
+    }
+  }
+})().catch(e => console.error('COMMUNITY SETUP ERROR:', e));
+
+// Chat files are saved on the server's disk (not in the database), so big videos are fine.
+// To keep them safe on Azure, set COMMUNITY_FILES_DIR to a folder on persistent storage (for example /home/community-files).
+const COM_DIR = process.env.COMMUNITY_FILES_DIR || path.join(__dirname, 'uploads', 'community');
+try { fs.mkdirSync(COM_DIR, { recursive: true }); } catch (e) { console.error('Could not create the community files folder:', e); }
+const COM_MAX_BYTES = 2 * 1024 * 1024 * 1024;   // 2 GB per file
+const comWho = (req) => recycleWho(req);
+const comIsAdmin = (req) => String(req.headers['x-user-role'] || '').toLowerCase() === 'admin';
+const comClients = new Set();
+// Private channels: only the members (and admins) receive their messages or can open them.
+async function comAccess(channelId, user, isAdmin) {
+  const c = await pool.query('SELECT id, is_private FROM community_channels WHERE id = $1', [channelId]);
+  if (!c.rows.length) return { exists: false, ok: false };
+  if (!c.rows[0].is_private || isAdmin) return { exists: true, ok: true };
+  const m = await pool.query('SELECT 1 FROM community_members WHERE channel_id = $1 AND username = $2', [channelId, user || '']);
+  return { exists: true, ok: m.rows.length > 0 };
+}
+async function comBroadcast(event, data, channelId) {
+  let members = null;
+  if (channelId) {
+    try {
+      const c = await pool.query('SELECT is_private FROM community_channels WHERE id = $1', [channelId]);
+      if (c.rows.length && c.rows[0].is_private) {
+        members = new Set((await pool.query('SELECT username FROM community_members WHERE channel_id = $1', [channelId])).rows.map(r => r.username));
+      }
+    } catch (e) { console.error('COMMUNITY BROADCAST ERROR:', e); }
+  }
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const c of comClients) {
+    if (members && !c.admin && !members.has(c.user)) continue;
+    try { c.res.write(payload); } catch (e) { comClients.delete(c); }
+  }
+}
+const COM_MSG_SQL = `SELECT m.id, m.channel_id, m.author, m.author_name, m.body, m.reply_to, m.created_at,
+    m.file_id, f.original_name AS file_name, f.mime AS file_mime, f.size AS file_size,
+    rm.author_name AS reply_author, rm.body AS reply_body, (rm.id IS NULL AND m.reply_to IS NOT NULL) AS reply_gone,
+    rf.original_name AS reply_file, m.imported_from
+  FROM community_messages m
+  LEFT JOIN community_files f ON f.id = m.file_id
+  LEFT JOIN community_messages rm ON rm.id = m.reply_to
+  LEFT JOIN community_files rf ON rf.id = rm.file_id`;
+const comCleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+// live stream (EventSource cannot send headers, so the name comes in the address)
+app.get('/api/community/stream', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  const client = { res, user: String(req.query.u || ''), admin: String(req.query.r || '').toLowerCase() === 'admin' };
+  comClients.add(client);
+  const beat = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* closed */ } }, 20000);
+  req.on('close', () => { clearInterval(beat); comClients.delete(client); });
+});
+
+app.get('/api/community/channels', async (req, res) => {
+  try {
+    await communityReady;
+    const who = comWho(req);
+    const admin = comIsAdmin(req);
+    const r = await pool.query(
+      `SELECT c.id, c.name, c.description, c.created_by, c.is_private,
+              (SELECT COUNT(*)::int FROM community_messages m WHERE m.channel_id = c.id AND m.author <> $1 AND m.imported_from IS NULL
+                 AND m.id > COALESCE((SELECT last_id FROM community_reads x WHERE x.username = $1 AND x.channel_id = c.id), 0)) AS unread
+         FROM community_channels c
+        WHERE ($2 OR NOT c.is_private OR EXISTS (SELECT 1 FROM community_members cm WHERE cm.channel_id = c.id AND cm.username = $1))
+        ORDER BY (LOWER(c.name) = 'general') DESC, LOWER(c.name)`, [who || '', admin]);
+    res.json(r.rows);
+  } catch (err) { console.error('COMMUNITY CHANNELS ERROR:', err); res.status(500).json({ error: 'Could not load the channels' }); }
+});
+
+// everyone with a login (for the member picker)
+app.get('/api/community/people', async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can choose members.' });
+  try {
+    const r = await pool.query(
+      `SELECT u.username, u.role, TRIM(COALESCE(e.first_name, '') || ' ' || COALESCE(e.last_name, '')) AS name
+         FROM users u LEFT JOIN employees e ON e.id::text = u.employee_id::text ORDER BY LOWER(u.username)`);
+    res.json(r.rows.map(x => ({ username: x.username, role: x.role, name: x.name || x.username })));
+  } catch (err) { console.error('COMMUNITY PEOPLE ERROR:', err); res.status(500).json({ error: 'Could not load the people' }); }
+});
+
+app.get('/api/community/channels/:id/members', async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can see the members.' });
+  try {
+    const r = await pool.query('SELECT username FROM community_members WHERE channel_id = $1 ORDER BY username', [req.params.id]);
+    res.json(r.rows.map(x => x.username));
+  } catch (err) { console.error('COMMUNITY MEMBERS ERROR:', err); res.status(500).json({ error: 'Could not load the members' }); }
+});
+
+app.put('/api/community/channels/:id/members', async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can change the members.' });
+  try {
+    await communityReady;
+    const list = Array.isArray(req.body.members) ? [...new Set(req.body.members.map(x => String(x).trim()).filter(Boolean))] : [];
+    const priv = !!req.body.is_private;
+    const c = await pool.query('UPDATE community_channels SET is_private = $2 WHERE id = $1 RETURNING id, name', [req.params.id, priv]);
+    if (!c.rows.length) return res.status(404).json({ error: 'Channel not found' });
+    if (c.rows[0].name.toLowerCase() === 'general' && priv) { await pool.query('UPDATE community_channels SET is_private = FALSE WHERE id = $1', [req.params.id]); return res.status(400).json({ error: 'The General channel is for everyone.' }); }
+    await pool.query('DELETE FROM community_members WHERE channel_id = $1', [req.params.id]);
+    if (list.length) await pool.query('INSERT INTO community_members (channel_id, username) SELECT $1, UNNEST($2::text[]) ON CONFLICT DO NOTHING', [req.params.id, list]);
+    comBroadcast('channels', {});
+    res.json({ success: true });
+  } catch (err) { console.error('COMMUNITY MEMBERS SAVE ERROR:', err); res.status(500).json({ error: 'Could not save the members' }); }
+});
+
+app.post('/api/community/channels', async (req, res) => {
+  try {
+    await communityReady;
+    const who = comWho(req);
+    if (!who) return res.status(400).json({ error: 'Please log in again.' });
+    const name = comCleanName(req.body.name);
+    if (!name) return res.status(400).json({ error: 'Please type a channel name.' });
+    const desc = String(req.body.description || '').trim().slice(0, 200) || null;
+    const priv = !!req.body.is_private && comIsAdmin(req);   // only an admin can make a private channel
+    const r = await pool.query('INSERT INTO community_channels (name, description, created_by, is_private) VALUES ($1, $2, $3, $4) RETURNING id, name, description, created_by, is_private', [name, desc, who, priv]);
+    if (priv) {
+      const list = Array.isArray(req.body.members) ? [...new Set(req.body.members.map(x => String(x).trim()).filter(Boolean))] : [];
+      if (list.length) await pool.query('INSERT INTO community_members (channel_id, username) SELECT $1, UNNEST($2::text[]) ON CONFLICT DO NOTHING', [r.rows[0].id, list]);
+    }
+    comBroadcast('channels', {});
+    res.json({ ...r.rows[0], unread: 0 });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'A channel with that name already exists.' });
+    console.error('COMMUNITY CHANNEL ADD ERROR:', err); res.status(500).json({ error: 'Could not add the channel' });
+  }
+});
+
+app.put('/api/community/channels/:id', async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can rename a channel.' });
+  try {
+    await communityReady;
+    const name = comCleanName(req.body.name);
+    if (!name) return res.status(400).json({ error: 'Please type a channel name.' });
+    const desc = String(req.body.description || '').trim().slice(0, 200) || null;
+    const r = await pool.query('UPDATE community_channels SET name = $1, description = $2 WHERE id = $3 RETURNING id, name, description', [name, desc, req.params.id]);
+    if (!r.rows.length) return res.status(404).json({ error: 'Channel not found' });
+    comBroadcast('channels', {});
+    res.json(r.rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'A channel with that name already exists.' });
+    console.error('COMMUNITY CHANNEL RENAME ERROR:', err); res.status(500).json({ error: 'Could not rename the channel' });
+  }
+});
+
+app.delete('/api/community/channels/:id', async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can remove a channel.' });
+  try {
+    await communityReady;
+    const c = await pool.query('SELECT name FROM community_channels WHERE id = $1', [req.params.id]);
+    if (!c.rows.length) return res.status(404).json({ error: 'Channel not found' });
+    if (c.rows[0].name.toLowerCase() === 'general') return res.status(400).json({ error: 'The General channel cannot be removed.' });
+    const gone = await pool.query('DELETE FROM community_files WHERE id IN (SELECT file_id FROM community_messages WHERE channel_id = $1 AND file_id IS NOT NULL) RETURNING path', [req.params.id]);
+    gone.rows.forEach(x => { if (x.path) fs.unlink(path.join(COM_DIR, path.basename(x.path)), () => {}); });
+    await pool.query('DELETE FROM community_channels WHERE id = $1', [req.params.id]);
+    comBroadcast('channels', {});
+    res.json({ success: true });
+  } catch (err) { console.error('COMMUNITY CHANNEL DELETE ERROR:', err); res.status(500).json({ error: 'Could not remove the channel' }); }
+});
+
+app.get('/api/community/channels/:id/messages', async (req, res) => {
+  try {
+    await communityReady;
+    const acc = await comAccess(req.params.id, comWho(req), comIsAdmin(req));
+    if (!acc.exists) return res.status(404).json({ error: 'Channel not found' });
+    if (!acc.ok) return res.status(403).json({ error: 'You are not a member of this channel.' });
+    const beforeTs = req.query.before_ts && !isNaN(Date.parse(req.query.before_ts)) ? req.query.before_ts : 'infinity';
+    const beforeId = parseInt(req.query.before_id, 10) || 2147483647;
+    const r = await pool.query(`${COM_MSG_SQL} WHERE m.channel_id = $1 AND (m.created_at, m.id) < ($2::timestamptz, $3::int) ORDER BY m.created_at DESC, m.id DESC LIMIT 60`, [req.params.id, beforeTs, beforeId]);
+    res.json(r.rows.reverse());
+  } catch (err) { console.error('COMMUNITY MESSAGES ERROR:', err); res.status(500).json({ error: 'Could not load the messages' }); }
+});
+
+const comMulter = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, COM_DIR),
+    filename: (req, file, cb) => cb(null, require('crypto').randomBytes(16).toString('hex') + path.extname(file.originalname || '').slice(0, 12).replace(/[^\w.]/g, ''))
+  }),
+  limits: { fileSize: COM_MAX_BYTES }
+});
+function comUploadMw(req, res, next) {
+  comMulter.single('file')(req, res, (err) => {
+    if (err) {
+      console.error('COMMUNITY UPLOAD ERROR:', err.code || err);
+      return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'That file is too big (the limit is 2 GB).' : 'The upload did not finish. Please try again.' });
+    }
+    uploadScan(req, res, next);
+  });
+}
+app.post('/api/community/channels/:id/messages', comUploadMw, async (req, res) => {
+  try {
+    await communityReady;
+    const who = comWho(req);
+    if (!who) return res.status(400).json({ error: 'Please log in again.' });
+    const body = String(req.body.body || '').trim().slice(0, 4000);
+    const f = req.file;
+    if (!body && !f) return res.status(400).json({ error: 'Type a message or attach a file.' });
+    const acc = await comAccess(req.params.id, who, comIsAdmin(req));
+    if (!acc.exists) { if (f) fs.unlink(f.path, () => {}); return res.status(404).json({ error: 'Channel not found' }); }
+    if (!acc.ok) { if (f) fs.unlink(f.path, () => {}); return res.status(403).json({ error: 'You are not a member of this channel.' }); }
+    let fileId = null;
+    if (f) {
+      const fr = await pool.query('INSERT INTO community_files (original_name, mime, size, path) VALUES ($1, $2, $3, $4) RETURNING id',
+        [Buffer.from(f.originalname, 'latin1').toString('utf8').slice(0, 200), f.mimetype || 'application/octet-stream', f.size, path.basename(f.path)]);
+      fileId = fr.rows[0].id;
+    }
+    const replyTo = parseInt(req.body.reply_to, 10) || null;
+    const name = String(req.body.author_name || '').trim().slice(0, 80) || who;
+    const ins = await pool.query('INSERT INTO community_messages (channel_id, author, author_name, body, reply_to, file_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+      [req.params.id, who, name, body || null, replyTo, fileId]);
+    const m = (await pool.query(`${COM_MSG_SQL} WHERE m.id = $1`, [ins.rows[0].id])).rows[0];
+    comBroadcast('message', m, m.channel_id);
+    await pool.query(`INSERT INTO community_reads (username, channel_id, last_id) VALUES ($1,$2,$3)
+                      ON CONFLICT (username, channel_id) DO UPDATE SET last_id = GREATEST(community_reads.last_id, $3)`, [who, req.params.id, m.id]);
+    res.json(m);
+  } catch (err) { console.error('COMMUNITY SEND ERROR:', err); res.status(500).json({ error: 'Could not send the message' }); }
+});
+
+app.post('/api/community/channels/:id/read', async (req, res) => {
+  try {
+    await communityReady;
+    const who = comWho(req);
+    if (!who) return res.json({ success: true });
+    const acc = await comAccess(req.params.id, who, comIsAdmin(req));
+    if (!acc.ok) return res.json({ success: true });
+    await pool.query(`INSERT INTO community_reads (username, channel_id, last_id)
+                      SELECT $1, $2, COALESCE(MAX(id), 0) FROM community_messages WHERE channel_id = $2
+                      ON CONFLICT (username, channel_id) DO UPDATE SET last_id = GREATEST(community_reads.last_id, EXCLUDED.last_id)`, [who, req.params.id]);
+    res.json({ success: true });
+  } catch (err) { console.error('COMMUNITY READ ERROR:', err); res.status(500).json({ error: 'Error' }); }
+});
+
+app.delete('/api/community/messages/:id', async (req, res) => {
+  try {
+    await communityReady; await recycleReady;
+    const who = comWho(req);
+    const cur = await pool.query('SELECT id, channel_id, author, file_id FROM community_messages WHERE id = $1', [req.params.id]);
+    if (!cur.rows.length) return res.status(404).json({ error: 'Message not found' });
+    const m = cur.rows[0];
+    if (!comIsAdmin(req) && m.author !== who) return res.status(403).json({ error: 'You can only delete your own messages.' });
+    await recycleTx(async (db) => {
+      await recycleCapture(db, req, 'community_message', async (row) => ({ label: (row.body || '(file)').slice(0, 80), detail: 'Community message by ' + (row.author_name || row.author) }), [
+        { table: 'community_messages', where: 'id = $1', params: [m.id] },
+        { table: 'community_files', where: 'id = $1', params: [m.file_id || 0] }
+      ]);
+      await db.query('DELETE FROM community_messages WHERE id = $1', [m.id]);
+      if (m.file_id) await db.query('DELETE FROM community_files WHERE id = $1', [m.file_id]);
+    });
+    comBroadcast('delete', { id: m.id, channel_id: m.channel_id }, m.channel_id);
+    res.json({ success: true });
+  } catch (err) { console.error('COMMUNITY DELETE ERROR:', err); res.status(500).json({ error: 'Could not delete the message' }); }
+});
+
+app.get('/api/community/files/:id', async (req, res) => {
+  try {
+    await communityReady;
+    const r = await pool.query('SELECT original_name, mime, data, path FROM community_files WHERE id = $1', [parseInt(req.params.id, 10) || 0]);
+    if (!r.rows.length) return res.status(404).json({ error: 'File not found' });
+    // pictures and files in a private channel are only for its members (the page adds who is asking to the address)
+    const ch = await pool.query('SELECT m.channel_id FROM community_messages m WHERE m.file_id = $1 LIMIT 1', [parseInt(req.params.id, 10) || 0]);
+    if (ch.rows.length) {
+      const acc = await comAccess(ch.rows[0].channel_id, String(req.query.u || ''), String(req.query.r || '').toLowerCase() === 'admin');
+      if (!acc.ok) return res.status(403).json({ error: 'You are not a member of this channel.' });
+    }
+    const f = r.rows[0];
+    // photos, videos and PDFs can be shown in the browser; everything else is only ever downloaded
+    const safe = /^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm|ogg|quicktime)|application\/pdf)$/.test(f.mime) && !req.query.download;
+    const headers = {
+      'Content-Type': safe ? f.mime : 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': (safe ? 'inline' : 'attachment') + '; filename="' + f.original_name.replace(/[^\w.\- ]/g, '_') + '"'
+    };
+    if (f.path) {
+      return res.sendFile(path.join(COM_DIR, path.basename(f.path)), { headers, dotfiles: 'allow' }, (err) => {
+        if (err && !res.headersSent) res.status(404).json({ error: 'The file is no longer on the server' });
+      });
+    }
+    Object.entries(headers).forEach(([k, v]) => res.setHeader(k, v));
+    res.send(f.data);
+  } catch (err) { console.error('COMMUNITY FILE ERROR:', err); if (!res.headersSent) res.status(500).json({ error: 'Could not open the file' }); }
+});
+
+
+// ===================== Client Register (training registers per client, training and date) =====================
+// The list is built automatically from the Learner Register: one row for every client + training type + training date.
+// Each row can hold the signed training register (photo or PDF) for that day.
+const clientRegReady = (async () => {
+  await pool.query(`CREATE TABLE IF NOT EXISTS rss_register_files (
+    id SERIAL PRIMARY KEY, client TEXT, training_type TEXT NOT NULL, training_date DATE,
+    file_name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER, data BYTEA NOT NULL,
+    uploaded_by TEXT, uploaded_at TIMESTAMPTZ DEFAULT NOW())`);
+})().catch(e => console.error('CLIENT REGISTER SETUP ERROR:', e));
+const crKey = (client, type, date) => `${String(client || '').trim().toLowerCase()}|${String(type || '').trim().toLowerCase()}|${date || ''}`;
+
+app.get('/api/rss-client-register', async (req, res) => {
+  try {
+    await clientRegReady;
+    const s = await pool.query(
+      `SELECT COALESCE(client, '') AS client, training_type, to_char(date_of_training, 'YYYY-MM-DD') AS training_date,
+              COUNT(*)::int AS learners, MAX(id) AS last_id
+         FROM rss_training_learners GROUP BY 1, 2, 3 ORDER BY MAX(id) DESC`);
+    const f = await pool.query(
+      `SELECT id, client, training_type, to_char(training_date, 'YYYY-MM-DD') AS training_date, file_name, mime, size, uploaded_by, uploaded_at
+         FROM rss_register_files ORDER BY id`);
+    const byKey = {};
+    f.rows.forEach(r => { (byKey[crKey(r.client, r.training_type, r.training_date)] = byKey[crKey(r.client, r.training_type, r.training_date)] || []).push(r); });
+    res.json(s.rows.map(r => ({ client: r.client, training_type: r.training_type, training_date: r.training_date, learners: r.learners, files: byKey[crKey(r.client, r.training_type, r.training_date)] || [] })));
+  } catch (err) { console.error('CLIENT REGISTER LIST ERROR:', err); res.status(500).json({ error: 'Could not load the client register' }); }
+});
+
+const crUpload = withScan(multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }));
+app.post('/api/rss-client-register/files', crUpload.single('file'), async (req, res) => {
+  try {
+    await clientRegReady;
+    const f = req.file;
+    if (!f) return res.status(400).json({ error: 'No file was received' });
+    const type = String(req.body.training_type || '').trim();
+    if (!type) return res.status(400).json({ error: 'Training type is missing' });
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.body.training_date || '') ? req.body.training_date : null;
+    const name = Buffer.from(f.originalname, 'latin1').toString('utf8').slice(0, 200);
+    const r = await pool.query(
+      `INSERT INTO rss_register_files (client, training_type, training_date, file_name, mime, size, data, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, client, training_type, to_char(training_date, 'YYYY-MM-DD') AS training_date, file_name, mime, size, uploaded_by, uploaded_at`,
+      [String(req.body.client || '').trim(), type, date, name, f.mimetype || 'application/octet-stream', f.size, f.buffer, recycleWho(req)]);
+    res.json(r.rows[0]);
+  } catch (err) { console.error('CLIENT REGISTER UPLOAD ERROR:', err); res.status(500).json({ error: 'Could not save the training register' }); }
+});
+
+app.get('/api/rss-client-register/files/:id', async (req, res) => {
+  try {
+    await clientRegReady;
+    const r = await pool.query('SELECT file_name, mime, data FROM rss_register_files WHERE id = $1', [parseInt(req.params.id, 10) || 0]);
+    if (!r.rows.length) return res.status(404).json({ error: 'File not found' });
+    const f = r.rows[0];
+    const safe = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(f.mime);
+    res.setHeader('Content-Type', safe ? f.mime : 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', (safe ? 'inline' : 'attachment') + '; filename="' + f.file_name.replace(/[^\w.\- ]/g, '_') + '"');
+    res.send(f.data);
+  } catch (err) { console.error('CLIENT REGISTER FILE ERROR:', err); res.status(500).json({ error: 'Could not open the file' }); }
+});
+
+app.delete('/api/rss-client-register/files/:id', async (req, res) => {
+  try {
+    await clientRegReady; await recycleReady;
+    const id = parseInt(req.params.id, 10) || 0;
+    await recycleTx(async (db) => {
+      await recycleCapture(db, req, 'rss_register_file', (r) => ({ label: r.file_name || 'Training register', detail: [r.training_type, r.client].filter(Boolean).join(' · ') }),
+        [{ table: 'rss_register_files', where: 'id = $1', params: [id] }]);
+      await db.query('DELETE FROM rss_register_files WHERE id = $1', [id]);
+    });
+    res.json({ success: true });
+  } catch (err) { console.error('CLIENT REGISTER DELETE ERROR:', err); res.status(500).json({ error: 'Could not delete the training register' }); }
+});
+
+
+// ===================== WhatsApp import (admin) =====================
+// An admin exports a WhatsApp group (Export Chat, without media) and uploads the file here (.txt, or the .zip that iPhones make).
+// The messages are put into a channel with their original date, time and sender. Importing the same file twice adds nothing twice.
+function comZipFindText(buf) {
+  // minimal zip reader: finds the chat text file and unpacks it (no extra packages needed)
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) { if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; } }
+  if (eocd < 0) throw new Error('This does not look like a zip file.');
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const entries = [];
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
+    const nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
+    entries.push({ name: buf.slice(p + 46, p + 46 + nl).toString('utf8'), method, csize, off });
+    p += 46 + nl + el + cl;
+  }
+  const txt = entries.filter(e => /\.txt$/i.test(e.name) && !/__MACOSX/.test(e.name));
+  const pick = txt.find(e => /(^|\/)_chat\.txt$/i.test(e.name)) || txt.sort((a, b) => b.csize - a.csize)[0];
+  if (!pick) throw new Error('No chat text file was found inside the zip.');
+  const nl = buf.readUInt16LE(pick.off + 26), el = buf.readUInt16LE(pick.off + 28);
+  const start = pick.off + 30 + nl + el;
+  const data = buf.slice(start, start + pick.csize);
+  return (pick.method === 0 ? data : require('zlib').inflateRawSync(data)).toString('utf8');
+}
+
+function comParseWhatsApp(raw) {
+  const text = raw.replace(/^﻿/, '').replace(/[‎‏‪-‮  ]/g, ' ');
+  const lines = text.split(/\r?\n/);
+  const head = /^\[?(\d{1,4})[\/.\-](\d{1,2})[\/.\-](\d{1,4}),?\s+(\d{1,2})[:.](\d{2})(?::(\d{2}))?\s*([AaPp])?\.?\s*[Mm]?\.?\]?\s*(?:-\s*)?(.*)$/;
+  const raws = [];
+  for (const line of lines) {
+    const m = head.exec(line);
+    if (m) raws.push({ a: +m[1], b: +m[2], c: +m[3], a4: m[1].length === 4, h: +m[4], mi: +m[5], se: m[6] ? +m[6] : 0, ap: m[7] ? m[7].toLowerCase() : null, rest: m[8] });
+    else if (raws.length) raws[raws.length - 1].rest += '\n' + line;
+  }
+  if (!raws.length) throw new Error('No WhatsApp messages were found in this file. Please export the chat from WhatsApp (Export Chat, Without Media) and upload that file.');
+  let order = 'DMY';
+  if (raws[0].a4) order = 'YMD';
+  else if (raws.some(r => r.a > 12)) order = 'DMY';
+  else if (raws.some(r => r.b > 12)) order = 'MDY';
+  const pad = (n) => String(n).padStart(2, '0');
+  const sysVerb = /\b(created (this )?group|created the group|added|removed|left|changed|joined|deleted this group|security code|you were added|messages and calls|turned (on|off))\b/i;
+  const out = [];
+  for (const r of raws) {
+    let Y, M, D;
+    if (order === 'YMD') { Y = r.a; M = r.b; D = r.c; } else if (order === 'MDY') { M = r.a; D = r.b; Y = r.c; } else { D = r.a; M = r.b; Y = r.c; }
+    if (Y < 100) Y += 2000;
+    let h = r.h;
+    if (r.ap === 'p' && h < 12) h += 12;
+    if (r.ap === 'a' && h === 12) h = 0;
+    const rest = r.rest.replace(/\s+$/, '');
+    const sm = /^([^:\n]{1,60}?): ([\s\S]*)$/.exec(rest);
+    if (!sm || (sysVerb.test(sm[1]) && !/^\+?[\d\s\-()]{7,}$/.test(sm[1].trim()))) continue;   // system lines such as "X added Y"
+    let sender = sm[1].replace(/^~\s*/, '').trim();
+    let body = sm[2].trim();
+    const attach = /<attached:\s*([^>]+)>/i.exec(body);
+    if (attach) body = '[Attachment not imported: ' + attach[1].trim() + ']';
+    else if (/^<?(media|image|video|audio|sticker|gif|document|contact card)\s+omitted>?$/i.test(body)) body = '[Media not imported]';
+    else body = body.replace(/\s*<This message was edited>\s*$/i, '');
+    if (!body || /^Messages and calls are end-to-end encrypted/i.test(body) || /^(You|.{1,40}) created (this )?group/i.test(body)) continue;
+    const isNumber = /^\+?[\d\s\-()]{7,}$/.test(sender);
+    const label = isNumber ? 'Unknown · ' + sender.replace(/\s+/g, ' ') : sender;
+    out.push({ ts: `${Y}-${pad(M)}-${pad(D)}T${pad(h)}:${pad(r.mi)}:${pad(r.se)}+02:00`, label, unknown: isNumber, text: body });
+  }
+  if (!out.length) throw new Error('The file was read, but no normal messages were found in it.');
+  return out;
+}
+
+const comImportUpload = withScan(multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } }));
+app.post('/api/community/channels/:id/import', comImportUpload.single('file'), async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can import a chat.' });
+  try {
+    await communityReady;
+    const ch = await pool.query('SELECT id, name FROM community_channels WHERE id = $1', [req.params.id]);
+    if (!ch.rows.length) return res.status(404).json({ error: 'Channel not found' });
+    if (!req.file) return res.status(400).json({ error: 'No file was received' });
+    let textContent;
+    const isZip = req.file.buffer.length > 4 && req.file.buffer.readUInt32LE(0) === 0x04034b50;
+    try { textContent = isZip ? comZipFindText(req.file.buffer) : req.file.buffer.toString('utf8'); }
+    catch (e) { return res.status(400).json({ error: e.message || 'Could not read the file.' }); }
+    let msgs;
+    try { msgs = comParseWhatsApp(textContent); } catch (e) { return res.status(400).json({ error: e.message }); }
+    const aliases = {};
+    (await pool.query('SELECT label, display FROM community_aliases')).rows.forEach(a => { aliases[a.label] = a.display; });
+    const senders = {};
+    msgs.forEach(m => { const k = m.label; senders[k] = senders[k] || { label: k, shown: aliases[k] || k, unknown: m.unknown && !aliases[k], count: 0 }; senders[k].count++; });
+    const summary = {
+      channel: ch.rows[0].name, total: msgs.length, first: msgs[0].ts, last: msgs[msgs.length - 1].ts,
+      senders: Object.values(senders).sort((a, b) => b.count - a.count),
+      sample: msgs.slice(0, 4).map(m => ({ ts: m.ts, sender: aliases[m.label] || m.label, text: m.text.slice(0, 120) }))
+    };
+    if (String(req.body.preview) === '1') return res.json({ preview: true, ...summary });
+    const crypto = require('crypto');
+    let added = 0;
+    for (let i = 0; i < msgs.length; i += 500) {
+      const chunk = msgs.slice(i, i + 500);
+      const r = await pool.query(
+        `INSERT INTO community_messages (channel_id, author, author_name, body, created_at, imported_from, import_key)
+         SELECT $1, 'whatsapp-import', t.d, t.b, t.ts, t.l, t.k
+           FROM UNNEST($2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::text[]) AS t(d, b, ts, l, k)
+         ON CONFLICT DO NOTHING RETURNING id`,
+        [req.params.id, chunk.map(m => aliases[m.label] || m.label), chunk.map(m => m.text), chunk.map(m => m.ts), chunk.map(m => m.label),
+         chunk.map(m => crypto.createHash('sha1').update(`${req.params.id}|${m.ts}|${m.label}|${m.text}`).digest('hex'))]);
+      added += r.rowCount;
+    }
+    comBroadcast('reload', { channel_id: +req.params.id }, +req.params.id);
+    res.json({ ...summary, imported: added, skipped: msgs.length - added });
+  } catch (err) { console.error('COMMUNITY IMPORT ERROR:', err); res.status(500).json({ error: 'Could not import the chat' }); }
+});
+
+// give an unknown number a name once; every imported message from it (now and in future imports) uses the name
+app.put('/api/community/aliases', async (req, res) => {
+  if (!comIsAdmin(req)) return res.status(403).json({ error: 'Only an admin can rename a sender.' });
+  try {
+    await communityReady;
+    const label = String(req.body.label || '').trim().slice(0, 120);
+    const display = String(req.body.display || '').trim().slice(0, 80);
+    if (!label || !display) return res.status(400).json({ error: 'Please type a name.' });
+    await pool.query('INSERT INTO community_aliases (label, display) VALUES ($1, $2) ON CONFLICT (label) DO UPDATE SET display = EXCLUDED.display', [label, display]);
+    await pool.query('UPDATE community_messages SET author_name = $2 WHERE imported_from = $1', [label, display]);
+    comBroadcast('reload', {});
+    res.json({ success: true });
+  } catch (err) { console.error('COMMUNITY ALIAS ERROR:', err); res.status(500).json({ error: 'Could not rename the sender' }); }
 });
 
 app.listen(PORT, () => {

@@ -59,6 +59,10 @@
         .submit-btn:active { transform: translateY(1px); }
         .error { color: #DC2626; font-size: 13px; margin-bottom: 15px; text-align: center; min-height: 16px; }
         .site-header { background-color: var(--sherq-blue); padding: 18px 30px; border-bottom: 4px solid var(--sherq-green); display: flex; align-items: center; justify-content: flex-start; }
+        .refresh-btn { margin-left: auto; background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.35); border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+        .refresh-btn:hover { background: rgba(255,255,255,0.22); }
+        .refresh-btn.spin i { animation: refreshSpin .8s linear infinite; }
+        @keyframes refreshSpin { to { transform: rotate(360deg); } }
         .dashboard { display: flex; height: calc(100vh - 76px); }
         .sidebar { width: 250px; background: var(--sherq-blue); color: white; padding: 20px; }
         .content { flex-grow: 1; padding: 30px; background-color: var(--sherq-bg); overflow-y: auto; }
@@ -124,6 +128,55 @@
         .wf-btn-primary:hover { background: var(--sherq-blue-mid); }
         .wf-btn-ghost { padding: 10px 16px; border-radius: 8px; border: none; background: none; color: var(--ink-soft); font-weight: 600; font-size: 13.5px; cursor: pointer; }
         .wf-btn-ghost:hover { text-decoration: underline; }
+        .pg-bar { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 14px 0 6px; font-size: 13px; color: var(--ink-soft); }
+        .pg-bar button { min-width: 34px; padding: 6px 10px; border: 1px solid var(--line); background: #fff; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; color: #1a365d; }
+        .pg-bar button:hover:not(:disabled) { background: #F1F5F9; }
+        .pg-bar button.on { background: var(--sherq-blue); color: #fff; border-color: var(--sherq-blue); font-weight: 700; }
+        .pg-bar button:disabled { opacity: .4; cursor: default; }
+        .com-pick label { display:flex; align-items:center; gap:10px; padding:6px 4px 6px 4px; margin:0; font-size:13.5px; cursor:pointer; line-height:1.3; text-align:left; }
+        .com-pick input[type=checkbox], .com-pick input[type=radio] { flex:0 0 auto; width:16px !important; height:16px !important; min-width:16px; margin:0 !important; padding:0 !important; accent-color:#1a365d; }
+        .com-pick .com-pick-box label { padding-left:3px; }
+        .com-pick .com-pick-box { border:1px solid var(--line); border-radius:8px; padding:4px 0; max-height:260px; overflow:auto; margin-top:8px; }
+        /* Community (channels + chat) */
+        .com-wrap { display: flex; gap: 14px; height: calc(100vh - 170px); min-height: 460px; }
+        .com-side { width: 230px; flex-shrink: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+        .com-side-head { padding: 12px 14px; font-weight: 800; font-size: 13px; color: #1a365d; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+        .com-chlist { flex: 1; overflow-y: auto; padding: 6px; }
+        .com-ch { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 13.5px; color: #1D2333; }
+        .com-ch:hover { background: #F1F5F9; }
+        .com-ch.on { background: #E0E7FF; font-weight: 700; color: #1a365d; }
+        .com-ch .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .com-badge { background: #DC2626; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 700; padding: 1px 7px; min-width: 18px; text-align: center; }
+        .com-main { flex: 1; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+        .com-main-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+        .com-main-head .t { font-weight: 800; font-size: 15px; color: #1a365d; }
+        .com-main-head .d { font-size: 12.5px; color: var(--ink-soft); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .com-msgs { flex: 1; overflow-y: auto; padding: 14px 16px; background: #F8FAFC; }
+        .com-day { text-align: center; font-size: 11.5px; color: var(--ink-soft); margin: 12px 0 8px; }
+        .com-msg { display: flex; gap: 10px; margin-bottom: 10px; }
+        .com-av { width: 34px; height: 34px; border-radius: 50%; background: #1a365d; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+        .com-msg.mine .com-av { background: #16A34A; }
+        .com-bub { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 0; max-width: min(640px, 100%); }
+        .com-who { font-size: 12.5px; font-weight: 700; color: #1a365d; }
+        .com-who span { font-weight: 400; color: var(--ink-soft); margin-left: 6px; font-size: 11.5px; }
+        .com-body { font-size: 14px; color: #1D2333; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin-top: 2px; }
+        .com-quote { border-left: 3px solid #94A3B8; background: #F1F5F9; border-radius: 4px; padding: 4px 8px; margin: 4px 0; font-size: 12.5px; color: #475569; overflow-wrap: anywhere; }
+        .com-file { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #F8FAFC; font-size: 13px; color: #1a365d; text-decoration: none; max-width: 100%; overflow-wrap: anywhere; }
+        .com-img { display: block; max-width: min(320px, 100%); max-height: 260px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--line); }
+        .com-acts { display: flex; gap: 12px; margin-top: 4px; font-size: 12px; }
+        .com-acts a { color: var(--ink-soft); cursor: pointer; text-decoration: none; }
+        .com-acts a:hover { color: #1a365d; }
+        .com-acts a.del:hover { color: #DC2626; }
+        .com-comp { border-top: 1px solid var(--line); padding: 10px 14px; background: #fff; }
+        .com-chip { display: flex; align-items: center; gap: 8px; font-size: 12.5px; background: #F1F5F9; border-radius: 8px; padding: 5px 10px; margin-bottom: 8px; color: #334155; overflow-wrap: anywhere; }
+        .com-chip a { margin-left: auto; cursor: pointer; color: #64748B; }
+        .com-row { display: flex; gap: 8px; align-items: flex-end; }
+        .com-row textarea { flex: 1; resize: none; border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 14px; max-height: 120px; min-height: 40px; }
+        .com-empty { text-align: center; color: var(--ink-soft); padding: 40px 10px; font-size: 13.5px; }
+        @media (max-width: 760px) {
+            .com-wrap { flex-direction: column; height: calc(100vh - 150px); }
+            .com-side { width: 100%; max-height: 150px; }
+        }
         /* Calendar & reminders */
         .cal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
         .cal-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; }
@@ -403,6 +456,7 @@
                     <span class="logo-sub">SAFETY • HEALTH • ENVIRONMENT • RISK • QUALITY</span>
                 </div>
             </div>
+            <button id="refreshPageBtn" class="refresh-btn" onclick="refreshCurrentPage()" title="Refresh this page"><i class="fas fa-sync-alt"></i> Refresh</button>
         </header>
         <div class="dashboard">
             <div class="sidebar">
@@ -450,6 +504,7 @@
                 </div>
                 <div id="rssTrainingSubmenu" style="display: none; padding-left: 14px;">
                     <div class="nav-item" onclick="showRssTrainingRegister()" style="font-size: 13px;">Learner Register</div>
+                    <div class="nav-item" onclick="showRssClientRegister()" style="font-size: 13px;">Client Register</div>
                     <div class="nav-item" onclick="showRssTrainingTypesView()" style="font-size: 13px;">Training Types</div>
                     <div class="nav-item" onclick="showRssManualsView()" style="font-size: 13px;">Training Manuals</div>
                 </div>
@@ -472,6 +527,9 @@
                 </div>
                 <div id="calendarNavItem" class="nav-item" onclick="showCalendarView()" style="color: #fff; font-weight: bold;">
                     <i class="fas fa-calendar-alt"></i> Calendar
+                </div>
+                <div id="communityNavItem" class="nav-item" onclick="showCommunityView()" style="color: #fff; font-weight: bold;">
+                    <i class="fas fa-comments"></i> Community Chat <span id="comNavBadge" class="com-badge" style="display:none; margin-left:6px;"></span>
                 </div>
                 <div id="recycleNavItem" class="nav-item" onclick="showRecycleBinView()" style="display: none; color: #fff; font-weight: bold;">
                     <i class="fas fa-trash-alt"></i> Recycle Bin
@@ -682,6 +740,43 @@
                             <tbody id="reportTemplatesBody"></tbody>
                         </table>
                         <div class="wf-empty" id="reportTemplatesEmpty" style="display: none;">No templates yet. Click "New Template" to build the first checklist.</div>
+                    </div>
+                </div>
+
+                <!-- COMMUNITY -->
+                <div id="communityView" style="display: none;">
+                    <div class="wf-header">
+                        <div>
+                            <h1>Community Chat</h1>
+                            <p>Chat with everyone at Reginald SHERQ Services. Pick a channel for the topic you want.</p>
+                        </div>
+                    </div>
+                    <div class="com-wrap">
+                        <div class="com-side">
+                            <div class="com-side-head">Channels <a style="cursor:pointer; font-size:12.5px; color:var(--sherq-blue);" onclick="comShowNew()">+ New</a></div>
+                            <div id="comChList" class="com-chlist"></div>
+                        </div>
+                        <div class="com-main">
+                            <div class="com-main-head">
+                                <div class="t" id="comTitle"># General</div>
+                                <div class="d" id="comDesc"></div>
+                                <button id="comMembersBtn" class="rem-icon" style="display:none;" onclick="comOpenMembers()" title="Who can see this channel"><i class="fas fa-user-lock"></i></button>
+                                <button id="comImportBtn" class="rem-icon" style="display:none;" onclick="comOpenImport()" title="Import a WhatsApp chat"><i class="fab fa-whatsapp"></i></button>
+                                <button id="comRenameBtn" class="rem-icon" style="display:none;" onclick="comRename()" title="Rename channel"><i class="fas fa-pen"></i></button>
+                                <button id="comRemoveBtn" class="rem-icon del" style="display:none;" onclick="comRemoveChannel()" title="Remove channel"><i class="fas fa-trash"></i></button>
+                            </div>
+                            <div id="comMsgs" class="com-msgs"></div>
+                            <div class="com-comp">
+                                <div id="comReplyBar" class="com-chip" style="display:none;"></div>
+                                <div id="comFileBar" class="com-chip" style="display:none;"></div>
+                                <div class="com-row">
+                                    <input type="file" id="comFile" style="display:none;" onchange="comPickFile(this)">
+                                    <button class="wf-btn-secondary" style="padding:10px 12px;" onclick="document.getElementById('comFile').click()" title="Attach a file or photo"><i class="fas fa-paperclip"></i></button>
+                                    <textarea id="comText" rows="1" maxlength="4000" placeholder="Type a message (Enter to send, Shift+Enter for a new line)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();comSend();}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,120)+'px'"></textarea>
+                                    <button id="comSendBtn" class="wf-btn-primary" style="padding:10px 16px;" onclick="comSend()"><i class="fas fa-paper-plane"></i> Send</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -906,6 +1001,33 @@
                         </table>
                         <div id="rssLearnersEmpty" class="wf-empty" style="display:none;">No learners registered yet.</div>
                     </div>
+                    <div id="rssLearnersPager" class="pg-bar"></div>
+                </div>
+
+                <!-- RSS CLIENT REGISTER VIEW -->
+                <div id="rssClientRegView" style="display: none;">
+                    <div class="wf-header">
+                        <div>
+                            <h1>Client Register</h1>
+                            <p>Every client, training and training date from the Learner Register. Upload the signed training register for each one.</p>
+                        </div>
+                    </div>
+                    <div class="wf-table-wrap" style="padding: 16px 20px; margin-bottom: 16px;">
+                        <div class="wf-search" style="margin:0;">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="crSearch" placeholder="Search by client or training type..." oninput="crPage = 1; renderClientRegister()">
+                        </div>
+                        <div style="font-size:13px; color:var(--ink-soft); margin-top:12px;">Showing <b id="crCount" style="color:var(--sherq-blue);">0</b> training(s)</div>
+                    </div>
+                    <div class="wf-table-wrap">
+                        <table class="wf-table">
+                            <thead><tr><th>Client</th><th>Training Type</th><th>Training Date</th><th>Training Register</th></tr></thead>
+                            <tbody id="crBody"></tbody>
+                        </table>
+                        <div id="crEmpty" class="wf-empty" style="display:none;">Nothing here yet. Trainings appear automatically once learners are registered.</div>
+                    </div>
+                    <div id="crPager" class="pg-bar"></div>
+                    <input type="file" id="crFile" accept=".pdf,image/*" style="display:none;" onchange="crFileChosen(this)">
                 </div>
 
                 <div id="timesheetsView" style="display: none;">
@@ -1520,7 +1642,7 @@
                 <div class="wf-field full-width"><label>Name of Employee</label><input type="text" id="lv_employee_name" readonly style="background:#F4F6F9;"></div>
                 <div class="wf-field"><label>From</label><input type="date" id="lv_start_date" onchange="recalculateLeaveDays()" required></div>
                 <div class="wf-field"><label>To</label><input type="date" id="lv_end_date" onchange="recalculateLeaveDays()" required></div>
-                <div class="wf-field full-width"><label>Amount of Days Required</label><input type="number" id="lv_days_requested" min="1" readonly style="background:#F4F6F9;" required></div>
+                <div class="wf-field full-width"><label>Amount of Days Required</label><input type="number" id="lv_days_requested" min="1" readonly style="background:#F4F6F9;" required><div id="lv_days_note" style="font-size:12px; color:#64748B; margin-top:4px;">Weekends and public holidays are not counted.</div></div>
                 <div class="wf-field full-width"><label>Reason for Leave</label><textarea id="lv_reason" rows="2" required></textarea></div>
                 <div class="wf-field"><label>My Present Address</label><input type="text" id="lv_present_address" required></div>
                 <div class="wf-field"><label>My Address During Leave</label><input type="text" id="lv_address_during_leave" required></div>
@@ -2175,7 +2297,7 @@
                     </div>
                     <div id="rl_marked_test_current" style="font-size:11.5px; margin-top:4px;"></div>
                 </div>
-                <div class="wf-field full-width">
+                <div class="wf-field full-width" style="display:none;">
                     <label>Upload Training Register</label>
                     <div style="display:flex; gap:8px; align-items:center;">
                         <input type="file" id="rl_training_register" style="flex:1;">
@@ -2474,6 +2596,8 @@
             document.getElementById('payslipView').style.display = 'none';
             document.getElementById('recycleView').style.display = 'none';
             document.getElementById('calendarView').style.display = 'none';
+            document.getElementById('communityView').style.display = 'none';
+            document.getElementById('rssClientRegView').style.display = 'none';
             document.getElementById('inboxListView').style.display = 'block';
             document.getElementById('inboxDetailView').style.display = 'none';
         }
@@ -2584,6 +2708,7 @@
             document.getElementById('dashboardHomeView').style.display = 'block';
             populateDashboardHero();
             loadDashReminders();
+            try { comStart(); } catch (e) { console.error(e); }
         }
 
         async function showWorkforce() {
@@ -3134,10 +3259,10 @@
         }
 
         const RECYCLE_TYPES = {
-            reminder: 'Reminder',
+            reminder: 'Reminder', community_message: 'Community message',
             employee: 'Employee', training_topic: 'Training topic', training: 'Training', training_column: 'Training column',
             overtime: 'Overtime entry', overtime_taking: 'Overtime taken', rss_training_type: 'RSS training type',
-            rss_learner: 'RSS learner', rss_manual: 'Training manual', timesheet_entry: 'Timesheet entry',
+            rss_learner: 'RSS learner', rss_manual: 'Training manual', rss_register_file: 'Training register file', timesheet_entry: 'Timesheet entry',
             report_template: 'Checklist', report_submission: 'Weekly report', monthly_report: 'Monthly report',
             finance_client: 'Finance client', finance_document: 'Invoice / Quote', finance_statement: 'Client statement', learned_entry: 'Learning Log entry', saved_report: 'Saved report', leave_request: 'Leave request', payslip: 'Slip'
         };
@@ -5770,6 +5895,8 @@
 
         // ============ RSS TRAINING REGISTER ============
         let rssLearners = [];
+        let rssLearnerPage = 1;
+        const PG_SIZE = 25;
         let rssTrainingTypes = [];
         let editingRssLearnerId = null;
         let rssExpiredFilterOn = false;
@@ -6186,6 +6313,7 @@
             try {
                 const response = await fetch(`${API_BASE}/api/rss-learners?${params.toString()}`, { headers: API_HEADERS });
                 rssLearners = await response.json();
+                rssLearnerPage = 1;
                 renderRssLearnersTable();
             } catch (err) {
                 console.error('Error fetching learners:', err);
@@ -6211,7 +6339,9 @@
                 empty.style.display = 'block';
             } else {
                 empty.style.display = 'none';
-                rssLearners.forEach(l => {
+                const pages = Math.max(1, Math.ceil(rssLearners.length / PG_SIZE));
+                if (rssLearnerPage > pages) rssLearnerPage = pages;
+                rssLearners.slice((rssLearnerPage - 1) * PG_SIZE, rssLearnerPage * PG_SIZE).forEach(l => {
                     const row = document.createElement('tr');
                     row.style.cursor = 'pointer';
                     row.onclick = () => openEditRssLearnerModal(l.id);
@@ -6229,6 +6359,88 @@
                     tbody.appendChild(row);
                 });
             }
+            pgRender('rssLearnersPager', rssLearners.length, rssLearnerPage, (p) => { rssLearnerPage = p; renderRssLearnersTable(); document.getElementById('rssLearnersBody').closest('.wf-table-wrap').scrollIntoView({ block: 'start' }); });
+        }
+
+        // Page buttons: Previous, 1 2 3 ..., Next
+        function pgRender(elId, total, page, onPage) {
+            const el = document.getElementById(elId);
+            const pages = Math.max(1, Math.ceil(total / PG_SIZE));
+            if (pages <= 1) { el.innerHTML = ''; return; }
+            const nums = [];
+            for (let p = 1; p <= pages; p++) if (p === 1 || p === pages || Math.abs(p - page) <= 2) nums.push(p);
+            let html = `<button ${page === 1 ? 'disabled' : ''} data-p="${page - 1}"><i class="fas fa-chevron-left"></i></button>`;
+            let prev = 0;
+            nums.forEach(p => { if (p - prev > 1) html += '<span>…</span>'; html += `<button class="${p === page ? 'on' : ''}" data-p="${p}">${p}</button>`; prev = p; });
+            html += `<button ${page === pages ? 'disabled' : ''} data-p="${page + 1}"><i class="fas fa-chevron-right"></i></button><span style="margin-left:8px;">Page ${page} of ${pages} · ${total} in total</span>`;
+            el.innerHTML = html;
+            el.querySelectorAll('button[data-p]').forEach(b => { b.onclick = () => onPage(parseInt(b.dataset.p, 10)); });
+        }
+
+        // ---- Client Register ----
+        let crRows = [], crPage = 1, crUploadFor = null;
+        async function showRssClientRegister() {
+            hideAllContentViews();
+            document.getElementById('rssClientRegView').style.display = 'block';
+            await crLoad();
+        }
+        async function crLoad() {
+            try {
+                const r = await rptFetch(`${API_BASE}/api/rss-client-register`, { headers: API_HEADERS });
+                if (!r.ok) throw new Error('bad');
+                crRows = await r.json();
+                renderClientRegister();
+            } catch (e) { console.error(e); rptToast('Could not load the client register.', 'error'); }
+        }
+        function renderClientRegister() {
+            const q = document.getElementById('crSearch').value.trim().toLowerCase();
+            const list = crRows.filter(r => !q || (r.client || '').toLowerCase().includes(q) || (r.training_type || '').toLowerCase().includes(q));
+            document.getElementById('crCount').innerText = list.length;
+            const pages = Math.max(1, Math.ceil(list.length / PG_SIZE));
+            if (crPage > pages) crPage = pages;
+            document.getElementById('crEmpty').style.display = list.length ? 'none' : 'block';
+            document.getElementById('crBody').innerHTML = list.slice((crPage - 1) * PG_SIZE, crPage * PG_SIZE).map(r => {
+                const idx = crRows.indexOf(r);
+                const files = r.files.map(f => `<div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                        <a href="${API_BASE}/api/rss-client-register/files/${f.id}" target="_blank" rel="noopener" style="color:var(--sherq-blue); text-decoration:none; overflow-wrap:anywhere;"><i class="fas fa-file-alt"></i> ${rptEsc(f.file_name)}</a>
+                        <a style="cursor:pointer; color:#DC2626;" title="Delete this file" onclick="crDeleteFile(${f.id})"><i class="fas fa-trash"></i></a></div>`).join('');
+                return `<tr>
+                    <td>${rptEsc(r.client) || '—'}</td>
+                    <td>${rptEsc(r.training_type)}</td>
+                    <td>${r.training_date ? formatDate(r.training_date) : '—'}</td>
+                    <td>${files || '<span style="color:var(--ink-soft); font-size:12.5px;">Not uploaded yet</span>'}
+                        <button class="wf-btn-secondary" style="padding:5px 12px; font-size:12.5px; margin-top:4px;" onclick="crPick(${idx})"><i class="fas fa-upload"></i> Upload register</button></td>
+                </tr>`;
+            }).join('');
+            pgRender('crPager', list.length, crPage, (p) => { crPage = p; renderClientRegister(); });
+        }
+        function crPick(idx) { crUploadFor = crRows[idx]; const i = document.getElementById('crFile'); i.value = ''; i.click(); }
+        async function crFileChosen(inp) {
+            const f = inp.files && inp.files[0];
+            const row = crUploadFor;
+            if (!f || !row) return;
+            if (f.size > 50 * 1024 * 1024) { rptToast('That file is bigger than 50 MB.', 'warn'); return; }
+            const fd = new FormData();
+            fd.append('file', f);
+            fd.append('client', row.client || '');
+            fd.append('training_type', row.training_type);
+            fd.append('training_date', row.training_date || '');
+            try {
+                rptToast('Uploading the training register...', 'success');
+                const r = await fetch(`${API_BASE}/api/rss-client-register/files`, { method: 'POST', headers: API_HEADERS, body: fd });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok) { if (!/cancelled/i.test(d.error || '')) rptToast(d.error || 'Could not upload the file.', 'error'); return; }
+                rptToast('Training register uploaded.', 'success');
+                await crLoad();
+            } catch (e) { console.error(e); rptToast('Could not upload the file.', 'error'); }
+        }
+        async function crDeleteFile(id) {
+            if (!(await rptConfirm('Delete this training register file? It goes to the Recycle Bin and can be restored.'))) return;
+            try {
+                const r = await rptFetch(`${API_BASE}/api/rss-client-register/files/${id}`, { method: 'DELETE', headers: API_HEADERS });
+                if (!r.ok) throw new Error('bad');
+                await crLoad();
+            } catch (e) { rptToast('Could not delete the file.', 'error'); }
         }
 
         async function fetchRssLearnerSummary() {
@@ -8932,15 +9144,49 @@
             document.getElementById('leaveModalOverlay').classList.remove('open');
         }
 
+        // ---- South African public holidays (a holiday that falls on a Sunday is taken on the Monday) ----
+        const LEAVE_WORK_DAYS = [1, 2, 3, 4, 5]; // 0=Sun ... 6=Sat. Monday to Friday count as working days.
+        const _phCache = {};
+        function saPublicHolidays(year) {
+            if (_phCache[year]) return _phCache[year];
+            const iso = (d) => d.toISOString().slice(0, 10);
+            const utc = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
+            // Easter Sunday (Gregorian)
+            const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+            const g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30;
+            const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+            const m = Math.floor((a + 11 * h + 22 * l) / 451);
+            const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+            const easter = utc(year, month, day);
+            const plus = (dt, n) => new Date(dt.getTime() + n * 86400000);
+            const set = new Set();
+            [utc(year, 1, 1), utc(year, 3, 21), plus(easter, -2), plus(easter, 1), utc(year, 4, 27), utc(year, 5, 1), utc(year, 6, 16),
+             utc(year, 8, 9), utc(year, 9, 24), utc(year, 12, 16), utc(year, 12, 25), utc(year, 12, 26)].forEach(dt => {
+                set.add(iso(dt));
+                if (dt.getUTCDay() === 0) set.add(iso(plus(dt, 1)));
+            });
+            return (_phCache[year] = set);
+        }
+        // Counts only working days between two dates (both included): no weekends, no public holidays.
+        function countLeaveDays(startStr, endStr) {
+            const [sy, sm, sd] = startStr.split('-').map(Number), [ey, em, ed] = endStr.split('-').map(Number);
+            let cur = Date.UTC(sy, sm - 1, sd); const end = Date.UTC(ey, em - 1, ed);
+            let days = 0;
+            while (cur <= end) {
+                const dt = new Date(cur);
+                if (LEAVE_WORK_DAYS.includes(dt.getUTCDay()) && !saPublicHolidays(dt.getUTCFullYear()).has(dt.toISOString().slice(0, 10))) days++;
+                cur += 86400000;
+            }
+            return days;
+        }
         function recalculateLeaveDays() {
             const start = document.getElementById('lv_start_date').value;
             const end = document.getElementById('lv_end_date').value;
+            const note = document.getElementById('lv_days_note');
             if (!start || !end) return;
-            const startD = new Date(start);
-            const endD = new Date(end);
-            const diffMs = endD - startD;
-            const days = Math.floor(diffMs / (1000 * 60 * 60 * 24)) + 1;
+            const days = end < start ? 0 : countLeaveDays(start, end);
             document.getElementById('lv_days_requested').value = days > 0 ? days : '';
+            if (note) note.textContent = end < start ? 'The end date must be after the start date.' : (days > 0 ? 'Weekends and public holidays are not counted.' : 'These dates are only weekends or public holidays, so no leave days are needed.');
         }
 
         async function submitLeaveRequest() {
@@ -10140,6 +10386,426 @@ function secureUploadReview(files) {
         return realFetch(url, opts);
     };
 })();
+
+// ===== Community (channels + chat) =====
+let comChannels = [], comCur = null, comMsgs = [], comReplyTo = null, comPending = null, comStarted = false, comEs = null, comMoreOld = false, comSending = false;
+const comFileUrl = (id, extra) => `${API_BASE}/api/community/files/${id}?u=${encodeURIComponent(comMe())}&r=${encodeURIComponent(currentUserRole || '')}${extra || ''}`;
+const comMe = () => currentUserDisplay || currentUserFullName || currentUserRole || '';
+const comMyName = () => currentUserFullName || currentUserDisplay || 'Me';
+const comIsOpen = () => document.getElementById('communityView').style.display === 'block';
+const comTime = (iso) => new Date(iso).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Johannesburg' });
+const comDay = (iso) => new Date(iso).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Johannesburg' });
+const comDayKey = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' });
+const comSize = (n) => n > 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+
+function comUpdateBadge() {
+    const total = comChannels.reduce((a, c) => a + (c.unread || 0), 0);
+    const b = document.getElementById('comNavBadge');
+    if (b) { b.style.display = total ? 'inline-block' : 'none'; b.innerText = total > 99 ? '99+' : total; }
+}
+async function comLoadChannels() {
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/channels`, { headers: API_HEADERS });
+        if (!r.ok) throw new Error('bad');
+        comChannels = await r.json();
+        if (comIsOpen()) {
+            if (!comChannels.some(c => c.id === comCur)) comCur = comChannels.length ? comChannels[0].id : null;
+            renderComChannels();
+        }
+        comUpdateBadge();
+    } catch (e) { console.error(e); }
+}
+function renderComChannels() {
+    document.getElementById('comChList').innerHTML = comChannels.map(c => `
+        <div class="com-ch ${c.id === comCur ? 'on' : ''}" onclick="comOpen(${c.id})"><i class="fas fa-hashtag" style="font-size:11px; color:#94A3B8;"></i>
+        <span class="nm">${rptEsc(c.name)}</span>${c.is_private ? '<i class="fas fa-lock" title="Private channel" style="font-size:11px; color:#94A3B8;"></i>' : ''}${c.unread ? `<span class="com-badge">${c.unread}</span>` : ''}</div>`).join('');
+    const cur = comChannels.find(c => c.id === comCur);
+    document.getElementById('comTitle').innerText = cur ? '# ' + cur.name : 'Community Chat';
+    document.getElementById('comDesc').innerText = cur && cur.description ? cur.description : '';
+    const admin = currentUserRole === 'admin' && cur;
+    document.getElementById('comRenameBtn').style.display = admin ? 'inline-flex' : 'none';
+    document.getElementById('comRemoveBtn').style.display = admin && cur.name.toLowerCase() !== 'general' ? 'inline-flex' : 'none';
+    document.getElementById('comMembersBtn').style.display = admin && cur.name.toLowerCase() !== 'general' ? 'inline-flex' : 'none';
+    document.getElementById('comImportBtn').style.display = admin ? 'inline-flex' : 'none';
+}
+function comStart() {
+    if (comStarted) return;
+    comStarted = true;
+    comLoadChannels();
+    try {
+        comEs = new EventSource(`${API_BASE}/api/community/stream?u=${encodeURIComponent(comMe())}&r=${encodeURIComponent(currentUserRole || '')}`);
+        comEs.addEventListener('message', (ev) => {
+            let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+            comOnMessage(m);
+        });
+        comEs.addEventListener('delete', (ev) => {
+            let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+            comMsgs = comMsgs.filter(x => x.id !== d.id);
+            if (comIsOpen() && d.channel_id === comCur) renderComMsgs(false);
+        });
+        comEs.addEventListener('channels', () => comLoadChannels());
+        comEs.addEventListener('reload', (ev) => { comLoadChannels(); if (comIsOpen() && comCur) comLoadMsgs(comCur, true); });
+        comEs.onopen = () => { comLoadChannels(); if (comIsOpen() && comCur) comLoadMsgs(comCur, true); };
+    } catch (e) { console.error(e); }
+    // safety net in case a network device holds back the live connection
+    setInterval(() => { comLoadChannels(); if (comIsOpen() && comCur) comLoadMsgs(comCur, true); }, 20000);
+}
+function comOnMessage(m) {
+    const mine = m.author === comMe();
+    if (comIsOpen() && m.channel_id === comCur) {
+        if (!comMsgs.some(x => x.id === m.id)) { comMsgs.push(m); renderComMsgs(true); }
+        comMarkRead();
+    } else if (!mine) {
+        const c = comChannels.find(x => x.id === m.channel_id);
+        if (c) { c.unread = (c.unread || 0) + 1; if (comIsOpen()) renderComChannels(); comUpdateBadge(); }
+        else comLoadChannels();
+    }
+}
+async function showCommunityView() {
+    hideAllContentViews();
+    document.getElementById('communityView').style.display = 'block';
+    comStart();
+    if (!comChannels.length) await comLoadChannels();
+    if (!comCur && comChannels.length) comCur = comChannels[0].id;
+    renderComChannels();
+    if (comCur) await comLoadMsgs(comCur, false);
+}
+async function comOpen(id) {
+    comCur = id; comReplyTo = null; comPending = null; comMoreOld = false;
+    comRenderBars();
+    renderComChannels();
+    await comLoadMsgs(id, false);
+}
+async function comLoadMsgs(id, quiet) {
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/channels/${id}/messages`, { headers: API_HEADERS });
+        if (r.status === 403) { comCur = null; await comLoadChannels(); if (comCur) comOpen(comCur); return; }
+        if (!r.ok) throw new Error('bad');
+        const list = await r.json();
+        if (id !== comCur) return;
+        if (quiet) {
+            const have = new Set(comMsgs.map(m => m.id));
+            const gone = list.length && comMsgs.length ? comMsgs.some(m => m.id >= list[0].id && !list.some(x => x.id === m.id)) : false;
+            const fresh = list.filter(m => !have.has(m.id));
+            if (!fresh.length && !gone) return;
+        }
+        comMsgs = list; comMoreOld = list.length >= 60;
+        renderComMsgs(!quiet || true);
+        comMarkRead();
+    } catch (e) { console.error(e); if (!quiet) rptToast('Could not load the messages.', 'error'); }
+}
+async function comLoadOlder() {
+    if (!comMsgs.length) return;
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/channels/${comCur}/messages?before_ts=${encodeURIComponent(comMsgs[0].created_at)}&before_id=${comMsgs[0].id}`, { headers: API_HEADERS });
+        const list = await r.json();
+        comMoreOld = list.length >= 60;
+        comMsgs = list.concat(comMsgs);
+        renderComMsgs(false, true);
+    } catch (e) { rptToast('Could not load earlier messages.', 'error'); }
+}
+function comMarkRead() {
+    const c = comChannels.find(x => x.id === comCur);
+    if (c && c.unread) { c.unread = 0; renderComChannels(); comUpdateBadge(); }
+    fetch(`${API_BASE}/api/community/channels/${comCur}/read`, { method: 'POST', headers: API_HEADERS }).catch(() => {});
+}
+function comMsgHtml(m) {
+    const mine = m.author === comMe();
+    const nm = m.author_name || m.author;
+    const quote = m.reply_to ? `<div class="com-quote">${m.reply_gone ? '<i>The original message was deleted.</i>' : `<b>${rptEsc(m.reply_author || '')}</b>: ${rptEsc((m.reply_body || m.reply_file || '').slice(0, 140))}`}</div>` : '';
+    let file = '';
+    if (m.file_id) {
+        const url = comFileUrl(m.file_id);
+        const mime = m.file_mime || '';
+        const nm2 = JSON.stringify(m.file_name || 'file').replace(/"/g, '&quot;');
+        if (/^image\/(png|jpeg|gif|webp)$/.test(mime)) file = `<img class="com-img" style="cursor:zoom-in;" src="${url}" alt="${rptEsc(m.file_name)}" onclick="comViewFile(${m.file_id}, ${nm2}, '${mime}')">`;
+        else if (/^video\/(mp4|webm|ogg|quicktime)$/.test(mime) || mime === 'application/pdf') file = `<a class="com-file" style="cursor:pointer;" onclick="comViewFile(${m.file_id}, ${nm2}, '${mime}')"><i class="fas ${mime === 'application/pdf' ? 'fa-file-pdf' : 'fa-play-circle'}"></i> ${rptEsc(m.file_name)} <span style="color:#64748B;">${comSize(m.file_size || 0)}</span></a>`;
+        else file = `<a class="com-file" href="${comFileUrl(m.file_id, '&download=1')}" target="_blank" rel="noopener"><i class="fas fa-download"></i> ${rptEsc(m.file_name)} <span style="color:#64748B;">${comSize(m.file_size || 0)}</span></a>`;
+    }
+    const canDel = mine || currentUserRole === 'admin';
+    return `<div class="com-msg ${mine ? 'mine' : ''}" id="comm${m.id}">
+        <div class="com-av">${rptEsc((nm || '?').trim().charAt(0).toUpperCase())}</div>
+        <div class="com-bub">
+            <div class="com-who">${rptEsc(nm)}${m.imported_from ? `<span style="color:#7C3AED;">WhatsApp</span>${currentUserRole === 'admin' ? `<a style="cursor:pointer; margin-left:6px; font-weight:400; font-size:11.5px; color:var(--sherq-blue);" title="Give this sender a name" onclick="comRenameSender(${m.id})"><i class="fas fa-pen"></i></a>` : ''}` : ''}<span>${comTime(m.created_at)}</span></div>
+            ${quote}${m.body ? `<div class="com-body">${rptEsc(m.body)}</div>` : ''}${file}
+            <div class="com-acts"><a onclick="comStartReply(${m.id})"><i class="fas fa-reply"></i> Reply</a>${canDel ? `<a class="del" onclick="comDelete(${m.id})"><i class="fas fa-trash"></i> Delete</a>` : ''}</div>
+        </div></div>`;
+}
+function renderComMsgs(stick, keepPos) {
+    const box = document.getElementById('comMsgs');
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    const prevH = box.scrollHeight;
+    if (!comMsgs.length) { box.innerHTML = '<div class="com-empty"><i class="fas fa-comments" style="font-size:26px; color:#CBD5E1;"></i><br>No messages yet. Say hello!</div>'; return; }
+    let html = comMoreOld ? '<div style="text-align:center;margin-bottom:8px;"><a style="cursor:pointer;font-size:12.5px;color:var(--sherq-blue);" onclick="comLoadOlder()">Load earlier messages</a></div>' : '';
+    let last = '';
+    comMsgs.forEach(m => {
+        const k = comDayKey(m.created_at);
+        if (k !== last) { html += `<div class="com-day">${comDay(m.created_at)}</div>`; last = k; }
+        html += comMsgHtml(m);
+    });
+    box.innerHTML = html;
+    if (keepPos) box.scrollTop = box.scrollHeight - prevH;
+    else if (stick && (nearBottom || comMsgs[comMsgs.length - 1].author === comMe() || box.scrollTop === 0)) box.scrollTop = box.scrollHeight;
+}
+function comRenderBars() {
+    const rb = document.getElementById('comReplyBar'), fb = document.getElementById('comFileBar');
+    const rm = comReplyTo ? comMsgs.find(m => m.id === comReplyTo) : null;
+    rb.style.display = rm ? 'flex' : 'none';
+    if (rm) rb.innerHTML = `<i class="fas fa-reply"></i> Replying to <b>${rptEsc(rm.author_name || rm.author)}</b>: ${rptEsc((rm.body || (rm.file_name || '')).slice(0, 80))} <a onclick="comReplyTo=null;comRenderBars()" title="Cancel reply"><i class="fas fa-times"></i></a>`;
+    fb.style.display = comPending ? 'flex' : 'none';
+    if (comPending) fb.innerHTML = `<i class="fas fa-paperclip"></i> ${rptEsc(comPending.name)} (${comSize(comPending.size)}) <a onclick="comClearFile()" title="Remove the file"><i class="fas fa-times"></i></a>`;
+}
+function comStartReply(id) { comReplyTo = id; comRenderBars(); document.getElementById('comText').focus(); }
+function comPickFile(inp) {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (f.size > 2 * 1024 * 1024 * 1024) { rptToast('That file is bigger than 2 GB.', 'warn'); inp.value = ''; return; }
+    comPending = f; comRenderBars();
+}
+function comClearFile() { comPending = null; document.getElementById('comFile').value = ''; comRenderBars(); }
+function comUploadXhr(url, fd, risky, onPct) {
+    return new Promise((resolve) => {
+        const x = new XMLHttpRequest();
+        x.open('POST', url);
+        Object.keys(API_HEADERS).forEach(k => x.setRequestHeader(k, API_HEADERS[k]));
+        if (risky) x.setRequestHeader('x-risk-ok', '1');
+        x.upload.onprogress = (e) => { if (e.lengthComputable && onPct) onPct(Math.round(e.loaded / e.total * 100)); };
+        x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ } resolve({ ok: x.status >= 200 && x.status < 300, data: d }); };
+        x.onerror = () => resolve({ ok: false, data: { error: 'The connection was lost. Please try again.' } });
+        x.send(fd);
+    });
+}
+async function comSend() {
+    if (comSending || !comCur) return;
+    const ta = document.getElementById('comText');
+    const text = ta.value.trim();
+    if (!text && !comPending) return;
+    comSending = true;
+    document.getElementById('comSendBtn').disabled = true;
+    try {
+        let risky = false;
+        if (comPending) {
+            const review = await secureUploadReview([comPending]);
+            if (!review.ok) { rptToast('Upload cancelled. The file was not uploaded.', 'warn'); return; }
+            risky = !!review.risky;
+        }
+        const fd = new FormData();
+        fd.append('body', text);
+        fd.append('author_name', comMyName());
+        if (comReplyTo) fd.append('reply_to', comReplyTo);
+        if (comPending) fd.append('file', comPending);
+        const fb = document.getElementById('comFileBar');
+        const res = await comUploadXhr(`${API_BASE}/api/community/channels/${comCur}/messages`, fd, risky, (p) => {
+            if (comPending && fb) fb.innerHTML = `<i class="fas fa-cloud-upload-alt"></i> Uploading ${rptEsc(comPending.name)}: <b>${p}%</b> <span style="color:#64748B;">(please keep this page open)</span>`;
+        });
+        if (!res.ok) { rptToast(res.data.error || 'Could not send the message.', 'error'); comRenderBars(); return; }
+        const data = res.data;
+        ta.value = ''; ta.style.height = 'auto';
+        comReplyTo = null; comClearFile();
+        if (!comMsgs.some(x => x.id === data.id)) { comMsgs.push(data); renderComMsgs(true); }
+        comMarkRead();
+    } catch (e) { console.error(e); rptToast('Could not send the message. Please try again.', 'error'); comRenderBars(); }
+    finally { comSending = false; document.getElementById('comSendBtn').disabled = false; ta.focus(); }
+}
+// Opens a photo, video or PDF on top of the chat, with a Back button that returns to the same place.
+function comViewFile(id, name, mime) {
+    const url = comFileUrl(id);
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,.94); z-index:99990; display:flex; flex-direction:column;';
+    const close = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    let media;
+    if (/^image\//.test(mime)) media = `<img src="${url}" style="max-width:100%; max-height:100%; object-fit:contain;">`;
+    else if (/^video\//.test(mime)) media = `<video src="${url}" controls autoplay playsinline style="max-width:100%; max-height:100%;"></video>`;
+    else media = `<iframe src="${url}" style="width:100%; height:100%; border:0; background:#fff; border-radius:8px;"></iframe>`;
+    ov.innerHTML = `<div style="display:flex; align-items:center; gap:12px; padding:12px 18px; color:#fff;">
+            <button id="comViewBack" class="wf-btn-secondary" style="padding:8px 16px;"><i class="fas fa-arrow-left"></i> Back to chat</button>
+            <div style="flex:1; min-width:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${rptEsc(name)}</div>
+            <a href="${comFileUrl(id, '&download=1')}" target="_blank" rel="noopener" class="wf-btn-secondary" style="padding:8px 14px; text-decoration:none;"><i class="fas fa-download"></i> Download</a>
+        </div>
+        <div style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:0 18px 18px;">${media}</div>`;
+    ov.querySelector('#comViewBack').onclick = close;
+    document.body.appendChild(ov);
+}
+async function comDelete(id) {
+    if (!(await rptConfirm('Delete this message? It goes to the Recycle Bin and can be restored.'))) return;
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/messages/${id}`, { method: 'DELETE', headers: API_HEADERS });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'bad');
+        comMsgs = comMsgs.filter(m => m.id !== id); renderComMsgs(false);
+    } catch (e) { rptToast(e.message && e.message !== 'bad' ? e.message : 'Could not delete the message.', 'error'); }
+}
+let comNewOv = null;
+async function comShowNew() {
+    const admin = currentUserRole === 'admin';
+    comNewOv = comModal(`<div class="com-pick"><h3 style="margin:0 0 14px; color:#1a365d;">New channel</h3>
+        <label style="display:block; font-size:12.5px; font-weight:600; margin-bottom:4px; padding:0;">Channel name</label>
+        <input id="comNewName" maxlength="40" placeholder="e.g. Claremont SHE" style="width:100%; box-sizing:border-box; padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font:inherit; font-size:14px;">
+        ${admin ? `<div style="font-size:12.5px; font-weight:600; margin:14px 0 2px;">Who can see it?</div>
+        <label><input type="radio" name="comNewVis" value="all" checked onchange="comNewVisChange()"> <span>Everyone</span></label>
+        <label><input type="radio" name="comNewVis" value="some" onchange="comNewVisChange()"> <span>Only the people I choose</span></label>
+        <div id="comNewMembers" class="com-pick-box" style="display:none;"></div>
+        <div style="font-size:12px; color:var(--ink-soft); margin-top:6px;">Admins can always see every channel.</div>` : ''}
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px;"><button class="wf-btn-secondary" onclick="comHideNew()">Cancel</button><button class="wf-btn-primary" onclick="comAddChannel()">Create channel</button></div></div>`);
+    const i = document.getElementById('comNewName'); i.focus();
+    i.onkeydown = (e) => { if (e.key === 'Enter') comAddChannel(); if (e.key === 'Escape') comHideNew(); };
+    if (admin) comLoadPeopleInto('comNewMembers', []);
+}
+function comNewVisChange() { document.getElementById('comNewMembers').style.display = document.querySelector('input[name="comNewVis"]:checked').value === 'some' ? 'block' : 'none'; }
+let comPeople = null;
+async function comLoadPeopleInto(elId, selected) {
+    const el = document.getElementById(elId);
+    try {
+        if (!comPeople) { const r = await rptFetch(`${API_BASE}/api/community/people`, { headers: API_HEADERS }); if (!r.ok) throw new Error('bad'); comPeople = await r.json(); }
+        el.innerHTML = comPeople.map(p => `<label><input type="checkbox" value="${rptEsc(p.username)}" ${selected.includes(p.username) ? 'checked' : ''}> <span>${rptEsc(p.name)} <span style="color:#94A3B8;">(${rptEsc(p.username)})</span></span></label>`).join('') || '<i>No people found.</i>';
+    } catch (e) { el.innerHTML = '<i>Could not load the people.</i>'; }
+}
+function comHideNew() { if (comNewOv) { comNewOv.remove(); comNewOv = null; } }
+async function comAddChannel() {
+    const name = document.getElementById('comNewName').value.trim();
+    if (!name) return;
+    try {
+        const priv = currentUserRole === 'admin' && document.querySelector('input[name="comNewVis"]:checked').value === 'some';
+        const members = priv ? [...document.querySelectorAll('#comNewMembers input:checked')].map(x => x.value) : [];
+        const r = await rptFetch(`${API_BASE}/api/community/channels`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify({ name, is_private: priv, members }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { rptToast(d.error || 'Could not add the channel.', 'error'); return; }
+        comHideNew();
+        await comLoadChannels();
+        comOpen(d.id);
+        rptToast('Channel added.', 'success');
+    } catch (e) { rptToast('Could not add the channel.', 'error'); }
+}
+async function comRename() {
+    const cur = comChannels.find(c => c.id === comCur); if (!cur) return;
+    const name = window.prompt('New name for this channel:', cur.name);
+    if (!name || !name.trim() || name.trim() === cur.name) return;
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/channels/${cur.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify({ name: name.trim(), description: cur.description || '' }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { rptToast(d.error || 'Could not rename the channel.', 'error'); return; }
+        await comLoadChannels();
+    } catch (e) { rptToast('Could not rename the channel.', 'error'); }
+}
+async function comRemoveChannel() {
+    const cur = comChannels.find(c => c.id === comCur); if (!cur) return;
+    if (!(await rptConfirm(`Remove the channel "${cur.name}" and ALL its messages? This cannot be undone.`))) return;
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/channels/${cur.id}`, { method: 'DELETE', headers: API_HEADERS });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { rptToast(d.error || 'Could not remove the channel.', 'error'); return; }
+        comCur = null; await comLoadChannels(); if (comCur) comOpen(comCur);
+        rptToast('Channel removed.', 'success');
+    } catch (e) { rptToast('Could not remove the channel.', 'error'); }
+}
+
+
+// ===== Refresh button (top right of every page) =====
+// Remembers the last menu item that was clicked and runs it again, which reloads that page's information.
+let lastNavAction = null;
+document.addEventListener('click', (e) => {
+    const n = e.target.closest('.sidebar [onclick]');
+    if (!n) return;
+    const a = n.getAttribute('onclick') || '';
+    if (/^\s*toggle/i.test(a) || /logout/i.test(a)) return;
+    lastNavAction = a;
+}, true);
+async function refreshCurrentPage() {
+    const btn = document.getElementById('refreshPageBtn');
+    btn.classList.add('spin');
+    try {
+        if (lastNavAction) await (new Function(lastNavAction))();
+        else await showDashboardHome();
+        rptToast('Page refreshed.', 'success');
+    } catch (e) { console.error(e); rptToast('Could not refresh this page.', 'error'); }
+    setTimeout(() => btn.classList.remove('spin'), 600);
+}
+
+
+// ----- Who can see a channel (admin) -----
+function comModal(inner) {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:99980; display:flex; align-items:center; justify-content:center; padding:16px;';
+    ov.innerHTML = `<div style="background:#fff; border-radius:14px; width:min(520px,100%); max-height:90vh; overflow:auto; padding:22px;">${inner}</div>`;
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) ov.remove(); });
+    document.body.appendChild(ov);
+    return ov;
+}
+async function comOpenMembers() {
+    const cur = comChannels.find(c => c.id === comCur); if (!cur) return;
+    let selected = [];
+    try { const r = await rptFetch(`${API_BASE}/api/community/channels/${cur.id}/members`, { headers: API_HEADERS }); if (r.ok) selected = await r.json(); } catch (e) { /* none yet */ }
+    const ov = comModal(`<h3 style="margin:0 0 4px; color:#1a365d;">Who can see #${rptEsc(cur.name)}?</h3>
+        <p style="margin:0 0 12px; font-size:13px; color:var(--ink-soft);">Admins can always see every channel.</p>
+        <div class="com-pick"><label><input type="radio" name="comVis" value="all" ${cur.is_private ? '' : 'checked'}> <span>Everyone</span></label>
+        <label><input type="radio" name="comVis" value="some" ${cur.is_private ? 'checked' : ''}> <span>Only the people I pick</span></label>
+        <div id="comMemList" class="com-pick-box"></div></div>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;"><button class="wf-btn-secondary" id="comMemCancel">Cancel</button><button class="wf-btn-primary" id="comMemSave">Save</button></div>`);
+    comLoadPeopleInto('comMemList', selected);
+    ov.querySelector('#comMemCancel').onclick = () => ov.remove();
+    ov.querySelector('#comMemSave').onclick = async () => {
+        const priv = ov.querySelector('input[name="comVis"]:checked').value === 'some';
+        const members = [...ov.querySelectorAll('#comMemList input:checked')].map(x => x.value);
+        try {
+            const r = await rptFetch(`${API_BASE}/api/community/channels/${cur.id}/members`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify({ is_private: priv, members }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) { rptToast(d.error || 'Could not save.', 'error'); return; }
+            ov.remove(); await comLoadChannels(); rptToast('Saved.', 'success');
+        } catch (e) { rptToast('Could not save.', 'error'); }
+    };
+}
+
+// ----- Import a WhatsApp chat (admin) -----
+function comOpenImport() {
+    const cur = comChannels.find(c => c.id === comCur); if (!cur) return;
+    const ov = comModal(`<h3 style="margin:0 0 4px; color:#1a365d;"><i class="fab fa-whatsapp" style="color:#16A34A;"></i> Import a WhatsApp chat into #${rptEsc(cur.name)}</h3>
+        <p style="margin:0 0 10px; font-size:13px; color:var(--ink-soft);">In WhatsApp open the group, tap the group name, then <b>Export Chat</b> and choose <b>Without Media</b>. Upload that file here (.txt or .zip). Photos and videos are not imported.</p>
+        <input type="file" id="comImpFile" accept=".txt,.zip,text/plain,application/zip">
+        <div id="comImpOut" style="margin-top:12px; font-size:13px;"></div>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;"><button class="wf-btn-secondary" id="comImpClose">Close</button><button class="wf-btn-primary" id="comImpGo" disabled>Import</button></div>`);
+    const out = ov.querySelector('#comImpOut'), go = ov.querySelector('#comImpGo'), inp = ov.querySelector('#comImpFile');
+    ov.querySelector('#comImpClose').onclick = () => ov.remove();
+    const send = async (preview) => {
+        const fd = new FormData(); fd.append('file', inp.files[0]); fd.append('preview', preview ? '1' : '0');
+        const r = await fetch(`${API_BASE}/api/community/channels/${cur.id}/import`, { method: 'POST', headers: API_HEADERS, body: fd });
+        return { ok: r.ok, d: await r.json().catch(() => ({})) };
+    };
+    const fmt = (iso) => new Date(iso).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Johannesburg' });
+    inp.onchange = async () => {
+        if (!inp.files[0]) return;
+        go.disabled = true; out.innerHTML = 'Reading the file...';
+        try {
+            const { ok, d } = await send(true);
+            if (!ok) { if (!/cancelled/i.test(d.error || '')) out.innerHTML = `<span style="color:#DC2626;">${rptEsc(d.error || 'Could not read the file.')}</span>`; else out.innerHTML = ''; return; }
+            out.innerHTML = `<div><b>${d.total}</b> messages found, from <b>${fmt(d.first)}</b> to <b>${fmt(d.last)}</b>.</div>
+                <div style="margin-top:8px;"><b>Senders</b></div>` + d.senders.map(s => `<div>${s.unknown ? '<i class="fas fa-question-circle" style="color:#D97706;"></i> ' : ''}${rptEsc(s.shown)} <span style="color:#94A3B8;">(${s.count})</span></div>`).join('') +
+                `<div style="margin-top:8px; color:var(--ink-soft);">Importing the same file twice will not add anything twice. Unknown numbers can be given a name afterwards with the pencil next to the name.</div>`;
+            go.disabled = false;
+        } catch (e) { out.innerHTML = '<span style="color:#DC2626;">Could not read the file.</span>'; }
+    };
+    go.onclick = async () => {
+        go.disabled = true; out.innerHTML = 'Importing...';
+        try {
+            const { ok, d } = await send(false);
+            if (!ok) { out.innerHTML = `<span style="color:#DC2626;">${rptEsc(d.error || 'Could not import.')}</span>`; return; }
+            out.innerHTML = `<span style="color:#16A34A;"><b>Done.</b> ${d.imported} messages imported${d.skipped ? `, ${d.skipped} were already there` : ''}.</span>`;
+            await comLoadMsgs(comCur, false);
+        } catch (e) { out.innerHTML = '<span style="color:#DC2626;">Could not import.</span>'; }
+    };
+}
+async function comRenameSender(msgId) {
+    const m = comMsgs.find(x => x.id === msgId); if (!m || !m.imported_from) return;
+    const name = window.prompt(`Name for "${m.imported_from}":`, /^Unknown/.test(m.imported_from) ? '' : m.author_name);
+    if (!name || !name.trim()) return;
+    try {
+        const r = await rptFetch(`${API_BASE}/api/community/aliases`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...API_HEADERS }, body: JSON.stringify({ label: m.imported_from, display: name.trim() }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { rptToast(d.error || 'Could not rename.', 'error'); return; }
+        await comLoadMsgs(comCur, false); rptToast('Name saved for all messages from this sender.', 'success');
+    } catch (e) { rptToast('Could not rename.', 'error'); }
+}
 
     </script>
 </body>
