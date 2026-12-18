@@ -168,6 +168,7 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 // Whatever is deleted anywhere in the system is first copied into this table (as a snapshot),
 // kept for 90 days, and can be restored. After 90 days it is removed for good.
 const RECYCLE_DAYS = 90;
+const RECYCLE_WARN_DAYS = 3;   // people are warned (dashboard + email) when an item has this many days or fewer left
 
 const recycleReady = (async () => {
   await pool.query(`
@@ -180,6 +181,7 @@ const recycleReady = (async () => {
       deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       parts JSONB NOT NULL
     )`);
+  await pool.query('ALTER TABLE recycle_bin ADD COLUMN IF NOT EXISTS notified_at TIMESTAMPTZ');
   await recyclePurge();
 })().catch(err => console.error('Could not set up the recycle bin:', err));
 
@@ -756,6 +758,62 @@ async function sendResetPin(to, pin) {
   });
   return true;
 }
+
+// ---- Recycle Bin: warn before something is removed for good ----
+// When an item has RECYCLE_WARN_DAYS days (3) or fewer left, one email goes to the person who deleted it and one
+// summary email to the admin. Each item is emailed once (notified_at). The dashboard shows the same items.
+const mailEsc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const rbTypeText = (t) => String(t || 'item').replace(/_/g, ' ');
+async function sendRecycleWarning(to, items, forAdmin) {
+  const t = getMailTransport();
+  if (!t) throw new Error('email is not set up');
+  const n = items.length;
+  const lines = items.map(i => `- ${i.label} (${rbTypeText(i.item_type)}${forAdmin && i.deleted_by ? ', deleted by ' + i.deleted_by : ''}) - ${i.days_left} day${i.days_left === 1 ? '' : 's'} left`);
+  const rows = items.map(i => `<tr><td style="padding:6px 10px; border-bottom:1px solid #e5e7eb;">${mailEsc(i.label)}</td><td style="padding:6px 10px; border-bottom:1px solid #e5e7eb;">${mailEsc(rbTypeText(i.item_type))}</td>${forAdmin ? `<td style="padding:6px 10px; border-bottom:1px solid #e5e7eb;">${mailEsc(i.deleted_by || '')}</td>` : ''}<td style="padding:6px 10px; border-bottom:1px solid #e5e7eb; color:#DC2626; font-weight:bold;">${i.days_left} day${i.days_left === 1 ? '' : 's'}</td></tr>`).join('');
+  const base = String(process.env.PORTAL_BASE_URL || '').replace(/\/$/, '');
+  await t.sendMail({
+    from: process.env.MAIL_FROM || process.env.SMTP_USER,
+    to,
+    subject: `RSS Online: ${n} item${n === 1 ? '' : 's'} in the Recycle Bin will be permanently deleted soon`,
+    text: `${n} item${n === 1 ? ' is' : 's are'} about to be permanently deleted from the Recycle Bin:\n\n${lines.join('\n')}\n\nTo keep ${n === 1 ? 'it' : 'them'}, open the Recycle Bin in RSS Online and click Restore.${base ? '\n' + base : ''}`,
+    html: `<p><b>${n} item${n === 1 ? ' is' : 's are'} about to be permanently deleted</b> from the Recycle Bin:</p><table style="border-collapse:collapse; font-size:14px;"><tr><th align="left" style="padding:6px 10px;">Item</th><th align="left" style="padding:6px 10px;">Type</th>${forAdmin ? '<th align="left" style="padding:6px 10px;">Deleted by</th>' : ''}<th align="left" style="padding:6px 10px;">Time left</th></tr>${rows}</table><p>To keep ${n === 1 ? 'it' : 'them'}, open the Recycle Bin in RSS Online and click <b>Restore</b>.</p>${base ? `<p><a href="${mailEsc(base)}">${mailEsc(base)}</a></p>` : ''}`
+  });
+}
+async function recycleNotifyExpiring() {
+  try {
+    await recycleReady;
+    if (!getMailTransport()) return;   // email is not set up: the dashboard still shows the warning
+    const r = await pool.query(
+      `SELECT id, item_type, label, deleted_by,
+              GREATEST(0, CEIL(EXTRACT(EPOCH FROM (deleted_at + ($1::text || ' days')::interval - NOW())) / 86400))::int AS days_left
+         FROM recycle_bin
+        WHERE notified_at IS NULL
+          AND deleted_at + ($1::text || ' days')::interval - NOW() <= ($2::text || ' days')::interval
+        ORDER BY deleted_at`, [String(RECYCLE_DAYS), String(RECYCLE_WARN_DAYS)]);
+    if (!r.rows.length) return;
+    const us = await pool.query(`SELECT lower(u.username) AS uname, e.email,
+                                        lower(trim(coalesce(e.first_name,'') || ' ' || coalesce(e.last_name,''))) AS fullname
+                                   FROM users u LEFT JOIN employees e ON e.id = u.employee_id`);
+    const emailOf = (who) => {
+      const w = String(who || '').trim().toLowerCase();
+      const u = us.rows.find(x => x.uname === w || (x.fullname && x.fullname === w));
+      const e = u && u.email ? String(u.email).trim() : '';
+      return e.includes('@') ? e : '';
+    };
+    // one email per person with their own items
+    const per = new Map();
+    r.rows.forEach(i => { const e = emailOf(i.deleted_by); if (e && e.toLowerCase() !== ADMIN_RESET_EMAIL) { if (!per.has(e)) per.set(e, []); per.get(e).push(i); } });
+    for (const [e, items] of per) {
+      try { await sendRecycleWarning(e, items, false); } catch (err) { console.error('RECYCLE WARNING (person) EMAIL ERROR:', err.message); }
+    }
+    // one summary to the admin; the items count as notified once this has gone out
+    await sendRecycleWarning(ADMIN_RESET_EMAIL, r.rows, true);
+    await pool.query('UPDATE recycle_bin SET notified_at = NOW() WHERE id = ANY($1::int[])', [r.rows.map(i => i.id)]);
+    console.log(`Recycle bin: warned about ${r.rows.length} item(s) that will be removed within ${RECYCLE_WARN_DAYS} days.`);
+  } catch (err) { console.error('RECYCLE NOTIFY ERROR:', err.message); }
+}
+setInterval(recycleNotifyExpiring, 3 * 60 * 60 * 1000).unref();
+setTimeout(recycleNotifyExpiring, 90 * 1000).unref();
 
 app.post('/api/forgot/request', async (req, res) => {
   const ip = clientIp(req);
@@ -3983,9 +4041,14 @@ function psClean(kind, body) {
 
 // Anyone signed in may use these; the Payslips menu itself is only shown on Britney's side (and to the admin
 // while switched into her account). Like the rest of the app, this relies on the sign-in headers.
+// Monthly Slips is for Britney, Cheryl and the admin only. The name comes from the sign-in header (like the rest of the app).
+const PS_USER_NAMES = ['britney', 'cheryl'];
 function psAllowed(req) {
   const role = String(req.headers['x-user-role'] || '').toLowerCase();
-  return role === 'admin' || role === 'manager' || role === 'intern';
+  if (role === 'admin' || role === 'manager') return true;
+  let who = '';
+  try { who = decodeURIComponent(String(req.headers['x-user-name'] || '')).toLowerCase(); } catch (e) { who = String(req.headers['x-user-name'] || '').toLowerCase(); }
+  return role === 'intern' && PS_USER_NAMES.some(n => who.includes(n));
 }
 
 app.post('/api/payslips/files', psUpload.single('file'), async (req, res) => {

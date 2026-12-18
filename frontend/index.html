@@ -563,6 +563,13 @@
                         </div>
                         <div id="dashRemindersBody"></div>
                     </div>
+                    <div class="cal-card dash-rem" id="dashRecycleCard" style="display:none; border-left:4px solid #DC2626;">
+                        <div class="dash-rem-head">
+                            <h3><i class="fas fa-trash-restore" style="color:#DC2626;"></i> <span id="dashRecycleTitle">Recycle Bin</span></h3>
+                            <div><button class="wf-btn-secondary" style="padding:6px 12px;" onclick="showRecycleBinView()">Open Recycle Bin</button></div>
+                        </div>
+                        <div id="dashRecycleBody"></div>
+                    </div>
                     <p id="pageDescription" style="display:none;"></p>
                 </div>
 
@@ -2417,7 +2424,12 @@
         // Automatically use the local backend when running from a local file or localhost,
         // and the Azure backend everywhere else — so this never needs manual swapping again.
         const IS_LOCAL = (location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-        const API_BASE = IS_LOCAL
+        // A temporary public link (ngrok / Cloudflare tunnel) that points at a backend running on someone's own computer:
+        // the page then talks to that same link instead of the Azure backend.
+        const IS_TUNNEL = /(\.ngrok(-free)?\.(app|dev|io)|\.trycloudflare\.com|\.loca\.lt)$/i.test(location.hostname);
+        const API_BASE = IS_TUNNEL
+            ? location.origin
+            : IS_LOCAL
             ? 'http://localhost:5000'
             : 'https://rss-online-backend-c0hzaseze2gad6aa.southafricanorth-01.azurewebsites.net';
         const API_HEADERS = { 'ngrok-skip-browser-warning': 'true', get 'x-user-name'() { return encodeURIComponent(currentUserDisplay || currentUserFullName || currentUserRole || ''); }, get 'x-user-role'() { return currentUserRole || ''; } };
@@ -2708,7 +2720,41 @@
             document.getElementById('dashboardHomeView').style.display = 'block';
             populateDashboardHero();
             loadDashReminders();
+            loadDashRecycleWarn();
             try { comStart(); } catch (e) { console.error(e); }
+        }
+
+        // ---- Recycle Bin warning on the dashboard: items with 3 days or fewer left before they are removed for good ----
+        const RECYCLE_WARN_DAYS = 3;
+        let recycleWarnAnnounced = false;
+        async function loadDashRecycleWarn() {
+            const card = document.getElementById('dashRecycleCard');
+            if (!card) return;
+            try {
+                const res = await rptFetch(`${API_BASE}/api/recycle-bin`, { headers: API_HEADERS });
+                if (!res.ok) throw new Error('bad');
+                const soon = (await res.json()).filter(i => i.days_left <= RECYCLE_WARN_DAYS).sort((a, b) => a.days_left - b.days_left);
+                if (!soon.length) { card.style.display = 'none'; return; }
+                card.style.display = '';
+                document.getElementById('dashRecycleTitle').innerText = `${soon.length} item${soon.length === 1 ? '' : 's'} in the Recycle Bin will be permanently deleted soon`;
+                const isAdmin = currentUserRole === 'admin';
+                document.getElementById('dashRecycleBody').innerHTML = soon.slice(0, 8).map(i => `
+                    <div class="rem-row">
+                        <div style="flex:1; min-width:0;">
+                            <div class="rem-title">${rptEsc(i.label)}</div>
+                            <div class="rem-meta late">${i.days_left <= 0 ? 'Removed today' : i.days_left + ' day' + (i.days_left === 1 ? '' : 's') + ' left'} · ${rptEsc(recycleTypeName(i.item_type))}${isAdmin && i.deleted_by ? ' · deleted by ' + rptEsc(i.deleted_by) : ''}</div>
+                        </div>
+                        <button class="wf-btn-primary" style="padding:6px 12px;" onclick="dashRecycleRestore(${i.id})"><i class="fas fa-undo"></i> Restore</button>
+                    </div>`).join('') + (soon.length > 8 ? `<div class="rem-meta" style="padding:8px 4px;">and ${soon.length - 8} more in the Recycle Bin</div>` : '');
+                if (!recycleWarnAnnounced) {
+                    recycleWarnAnnounced = true;
+                    rptToast(`${soon.length} item${soon.length === 1 ? '' : 's'} in the Recycle Bin will be permanently deleted within ${RECYCLE_WARN_DAYS} days.`, 'warn');
+                }
+            } catch (e) { card.style.display = 'none'; }
+        }
+        async function dashRecycleRestore(id) {
+            await recycleRestore(id);
+            loadDashRecycleWarn();
         }
 
         async function showWorkforce() {
@@ -9948,7 +9994,7 @@ function psBestPlace(place, known) {
 }
 // ===== Payslips: the screens (Finance → Payslips → Petrol / Tollgate) =====
 // Only the people listed here see the Monthly Slips menu. The admin sees it while switched into their account.
-const PAYSLIP_USER_NAMES = ['britney'];
+const PAYSLIP_USER_NAMES = ['britney', 'cheryl'];
 let psKindNow = 'petrol';
 let psData = { columns: [], rows: [] };
 let psBusy = false;
@@ -9959,8 +10005,10 @@ function applyPayslipMenu() {
     const isPayslipUser = !isMgmt && PAYSLIP_USER_NAMES.some(n => who.includes(n));
     document.getElementById('financeSection').style.display = (isMgmt || isPayslipUser) ? 'block' : 'none';
     ['finInvoicesItem', 'finQuotesItem', 'finStatementsItem'].forEach(id => { document.getElementById(id).style.display = isMgmt ? 'block' : 'none'; });
+    // Monthly Slips is only on Britney's and Cheryl's side. The admin (Milly) does not have it on her own menu;
+    // she sees it by switching into their accounts.
     document.getElementById('payslipGroup').style.display = isPayslipUser ? 'block' : 'none';
-    // On Britney's side the top menu itself is called Monthly Slips (no "Finance" wording)
+    // On Britney's and Cheryl's side the top menu itself is called Monthly Slips (no "Finance" wording)
     document.getElementById('financeLabel').innerText = isPayslipUser ? 'Monthly Slips' : 'Finance';
     document.getElementById('financeIcon').className = isPayslipUser ? 'fas fa-receipt' : 'fas fa-wallet';
     document.getElementById('payslipHeading').style.display = isPayslipUser ? 'none' : 'block';
